@@ -73,6 +73,7 @@ val lyricsFallbackPatch = patch(
     description = "Получает тексты песен из LRCLIB. API текстов Яндекса не используется.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Главные")
 
     extendWith("extensions/lrclib-lyrics.mpe")
 

@@ -80,6 +80,7 @@ val monetThemePatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Кастомизация")
 
     extendWith("extensions/monet.mpe")
 

@@ -125,6 +125,7 @@ val fcensorPatch = patch(
     description = "Подставляет звук и названия цензурированных/удалённых треков из списка F_ckCensor.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Главные")
 
     dependsOn(nyandexSettingsPatch)
 

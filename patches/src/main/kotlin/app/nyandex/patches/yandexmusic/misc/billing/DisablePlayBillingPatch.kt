@@ -46,6 +46,7 @@ val disablePlayBillingPatch = patch(
     description = "Отключает вызовы Play Billing и Play Core. Делает покупки недоступными.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Обязательные")
 
     execute {
         val replacements = BILLING_STRINGS.map { StringReplacement(it, DISABLED_ACTION) }

@@ -67,6 +67,7 @@ val nyandexSettingsPatch = patch(
         "настроек приложения. Там же показываются параметры патчей.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Главные")
 
     extendWith(SETTINGS_EXTENSION)
 

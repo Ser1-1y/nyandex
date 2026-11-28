@@ -31,6 +31,7 @@ val hidePromoPatch = patch(
     description = "Добавляет настройки скрытия промо и рекламы в параметры Nyandex.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Приватность")
 
     dependsOn(nyandexSettingsPatch)
 

@@ -36,6 +36,7 @@ val cleanShareLinksPatch = patch(
         "сохраняют invite_id.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Приватность")
 
     extendWith("extensions/share-links.mpe")
 

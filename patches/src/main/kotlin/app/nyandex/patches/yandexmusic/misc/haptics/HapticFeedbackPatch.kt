@@ -35,6 +35,7 @@ val hapticFeedbackPatch = patch(
     description = "Добавляет настройки виброотклика при нажатии клавиш в параметры Nyandex.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Кастомизация")
 
     dependsOn(nyandexSettingsPatch)
 

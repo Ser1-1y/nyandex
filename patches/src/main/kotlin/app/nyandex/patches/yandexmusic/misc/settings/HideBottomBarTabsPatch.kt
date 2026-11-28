@@ -48,6 +48,7 @@ val hideBottomBarTabsPatch = patch(
     description = "Добавляет настройки скрытия нижних панелей в параметры Nyandex.",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
+    category("Кастомизация")
 
     dependsOn(nyandexSettingsPatch)
 
