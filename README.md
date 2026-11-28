@@ -43,7 +43,8 @@ Only those versions are tested on.
 
 ## Notes
 
-- **Custom Lyrics** come from LRCLIB, a free community database.
+- **Custom Lyrics** come from [LRCLIB](https://lrclib.net), a free community database.
+- **F_ckCensor** replaces the audio and titles of censored tracks and restores removed ones from the [F_ckCensor](https://github.com/S4YN3X/F_ckCensor) list; replaced tracks are marked with an octagon.
 - **Clean share links** removes `utm_*` and `ref_id` from shared and copied links.
 - **Monet** theme for Android 12+.
 - **Hide tabs** from the Bottom bar (Settings -> Nyandex settings).

@@ -45,6 +45,11 @@ public final class NyandexSettings {
     static final String HAPTICS_LONG_PRESS_KEY = "haptics_long_press";
     static final String HAPTICS_REFRESH_KEY = "haptics_refresh";
 
+    /** Keys read by the F_ckCensor extension (Fcensor). */
+    static final String FCENSOR_CLASS = "app.nyandex.extension.yandexmusic.fcensor.Fcensor";
+    static final String FCENSOR_ENABLED_KEY = "fcensor_enabled";
+    static final String FCENSOR_BADGE_KEY = "fcensor_badge";
+
     /**
      * Bottom bar tabs, by the name of the app's tab enum constant, in bar order.
      * Each entry: {enum name, English label, Russian label}.
@@ -160,6 +165,26 @@ public final class NyandexSettings {
     static void setHapticsEnabled(String key, boolean enabled) {
         SharedPreferences preferences = preferences();
         if (preferences != null) preferences.edit().putBoolean(key, enabled).apply();
+    }
+
+    /** Whether the F_ckCensor patch is applied (its extension class is in the app). */
+    static boolean fcensorAvailable() {
+        try {
+            Class.forName(FCENSOR_CLASS);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean preference(String key, boolean fallback) {
+        SharedPreferences preferences = preferences();
+        return preferences == null ? fallback : preferences.getBoolean(key, fallback);
+    }
+
+    static void setPreference(String key, boolean value) {
+        SharedPreferences preferences = preferences();
+        if (preferences != null) preferences.edit().putBoolean(key, value).apply();
     }
 
     /** The lyrics extension class, present only when the «Тексты песен из LRCLIB» patch is applied. */

@@ -12,6 +12,7 @@ import app.morphe.patcher.PatcherConfig
 import app.nyandex.patches.yandexmusic.misc.account.isolatePassportAccountPatch
 import app.nyandex.patches.yandexmusic.misc.billing.disablePlayBillingPatch
 import app.nyandex.patches.yandexmusic.misc.entitlement.unlockYandexPlusPatch
+import app.nyandex.patches.yandexmusic.misc.fcensor.fcensorPatch
 import app.nyandex.patches.yandexmusic.misc.haptics.hapticFeedbackPatch
 import app.nyandex.patches.yandexmusic.misc.lyrics.lyricsFallbackPatch
 import app.nyandex.patches.yandexmusic.misc.promo.hidePromoPatch
@@ -30,12 +31,14 @@ import com.android.tools.smali.dexlib2.iface.DexFile
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.iface.value.StringEncodedValue
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -61,6 +64,7 @@ private const val HAPTICS_HOOK = "Lapp/nyandex/extension/yandexmusic/haptics/Hap
 private const val PROMO_HOOK = "Lapp/nyandex/extension/yandexmusic/settings/PromoHook;"
 private const val SHARE_LINKS = "Lapp/nyandex/extension/yandexmusic/share/ShareLinks;"
 private const val MONET_COLORS = "Lapp/nyandex/extension/yandexmusic/monet/MonetColors;"
+private const val FCENSOR_EXTENSION = "Lapp/nyandex/extension/yandexmusic/fcensor/Fcensor;"
 
 private val BILLING_LITERALS = listOf(
     "com.android.vending.billing.InAppBillingService.BIND",
@@ -193,6 +197,7 @@ class YandexMusicPatchApplyTest {
                 spoofFirebaseCertPatch,
                 isolatePassportAccountPatch,
                 lyricsFallbackPatch,
+                fcensorPatch,
                 nyandexSettingsPatch,
                 hideBottomBarTabsPatch,
                 monetThemePatch,
@@ -250,6 +255,7 @@ class YandexMusicPatchApplyTest {
         verifyPassportAccountType(dexFiles, instructionStrings, output)
         verifyTelemetryManifest(output)
         verifyLyricsFallback(dexFiles)
+        verifyFcensor(dexFiles)
         verifyLyricsPrefetch(dexFiles)
         verifyTrackCacheRow(dexFiles)
         verifyShareLinks(dexFiles)
@@ -658,6 +664,177 @@ class YandexMusicPatchApplyTest {
             listOf(Opcode.SGET_OBJECT, Opcode.NEW_INSTANCE, Opcode.INVOKE_DIRECT, Opcode.RETURN_OBJECT),
             views.implementation!!.instructions.take(4).map { it.opcode },
             "The lyric views report is not disabled",
+        )
+    }
+
+    private fun verifyFcensor(dexFiles: List<DexFile>) {
+        val classes = dexFiles.flatMap { it.classes }
+        assertTrue(
+            classes.any { it.type == FCENSOR_EXTENSION },
+            "F_ckCensor extension class was not merged",
+        )
+
+        // The list refresh starts before any track model or file-info request is built, and the
+        // response class name is passed from the patch because it is obfuscated in some builds.
+        val application = classes.single { it.type == "Lru/yandex/music/YMApplication;" }
+        val onCreate = application.methods.single {
+            it.name == "onCreate" && it.parameterTypes.isEmpty()
+        }
+        assertTrue(
+            calls(onCreate).any { it.isCall(FCENSOR_EXTENSION, "install") },
+            "YMApplication.onCreate does not install the replacement list",
+        )
+
+        // File-info repository: a replacement DTO goes through the app's own converter and is
+        // returned in the repository's success wrapper before the network request.
+        val repository = classes.flatMap { it.methods }.single { method ->
+            calls(method).any { it.isCall(FCENSOR_EXTENSION, "fileInfo") }
+        }
+        val start = repository.implementation!!.instructions.toList()
+        assertEquals(
+            listOf(
+                Opcode.MOVE_OBJECT_FROM16,
+                Opcode.IF_EQZ,
+                Opcode.IGET_OBJECT,
+                Opcode.INVOKE_STATIC,
+                Opcode.MOVE_RESULT_OBJECT,
+                Opcode.IF_EQZ,
+                Opcode.CHECK_CAST,
+                Opcode.CONST_4,
+                Opcode.INVOKE_STATIC,
+                Opcode.MOVE_RESULT_OBJECT,
+                Opcode.IF_EQZ,
+                Opcode.NEW_INSTANCE,
+                Opcode.INVOKE_DIRECT,
+                Opcode.RETURN_OBJECT,
+            ),
+            start.take(14).map { it.opcode },
+            "The file-info repository does not return the replacement before the request",
+        )
+        // The repository is a suspend function that its continuation re-enters with a null
+        // track id: the null check must skip to the original code, like the other early exits.
+        val offsets = start.runningFold(0) { offset, instruction -> offset + instruction.codeUnits }
+        val targets = listOf(1, 5, 10).map { index ->
+            offsets[index] + (start[index] as OffsetInstruction).codeOffset
+        }
+        assertEquals(
+            listOf(offsets[14], offsets[14], offsets[14]),
+            targets,
+            "The file-info hook does not fall back to the original code on resume",
+        )
+        assertTrue(
+            calls(repository).any { it.isCall(FCENSOR_EXTENSION, "fileInfo") },
+            "The file-info repository does not ask the extension for a replacement",
+        )
+        val dtoType = ((start[6] as ReferenceInstruction).reference as TypeReference).type
+        val converterCall = (start[8] as ReferenceInstruction).reference as MethodReference
+        assertEquals(
+            listOf(dtoType, "Z"),
+            converterCall.parameterTypes.map(Any::toString),
+            "The replacement is not converted by the app's file-info converter",
+        )
+        assertTrue(
+            classes.any { classDef ->
+                classDef.methods.any { method ->
+                    method.name == converterCall.name &&
+                        method.parameterTypes.map(Any::toString) == listOf(dtoType, "Z")
+                }
+            },
+            "The app's file-info converter was not found",
+        )
+        val dtoName = dtoType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        assertTrue(
+            onCreate.implementation!!.instructions.any { instruction ->
+                ((instruction as? ReferenceInstruction)?.reference as? StringReference)?.string == dtoName
+            },
+            "YMApplication.onCreate does not pass the response type to the extension",
+        )
+        val wrapperCall = (start[12] as ReferenceInstruction).reference as MethodReference
+        assertEquals("<init>", wrapperCall.name, "The repository result wrapper was not built")
+        assertEquals(
+            listOf("Ljava/lang/Object;"),
+            wrapperCall.parameterTypes.map(Any::toString),
+            "The repository result wrapper does not take the download info",
+        )
+        assertEquals(
+            wrapperCall.definingClass,
+            ((start[11] as ReferenceInstruction).reference as TypeReference).type,
+            "The replacement is not wrapped in the repository result type",
+        )
+
+        // Track model: the constructor asks the extension for the title at its end.
+        val track = classes.single { classDef ->
+            classDef.methods.any { it.name == "nyandexFcensorTitle" }
+        }
+        val helper = track.methods.single { it.name == "nyandexFcensorTitle" }
+        assertTrue(
+            calls(helper).any { it.isCall(FCENSOR_EXTENSION, "title") },
+            "Track title helper does not call the extension",
+        )
+        assertTrue(
+            calls(helper).any { it.isCall(FCENSOR_EXTENSION, "unblock") },
+            "Track helper does not unblock tracks from the list",
+        )
+        assertTrue(
+            classes.flatMap { it.methods }.count { method ->
+                calls(method).any { it.isCall(FCENSOR_EXTENSION, "albumDto") }
+            } >= 2,
+            "Album repositories do not serve the list's albums",
+        )
+
+        // Badge: the marking enum gains a value that the track getter returns for replaced tracks,
+        // and every renderer of the exclamation marking asks the extension about it.
+        assertTrue(
+            classes.any { classDef -> classDef.fields.any { it.name == "nyandexFcensor" && it.type == classDef.type } },
+            "The marking enum has no badge value",
+        )
+        assertTrue(
+            track.methods.any { it.name == "nyandexFcensorBadge" },
+            "The track has no badge helper",
+        )
+        assertTrue(
+            classes.flatMap { it.methods }.any { method ->
+                calls(method).any { it.isCall(FCENSOR_EXTENSION, "markingIcon") }
+            },
+            "No marking renderer shows the badge",
+        )
+
+        assertTrue(
+            classes.flatMap { it.methods }.any { method ->
+                calls(method).any { it.isCall("Lapp/nyandex/extension/yandexmusic/fcensor/FcensorApi;", "response") }
+            },
+            "Retrofit responses are not passed to the extension",
+        )
+
+        // API track mapper: removed tracks get the list's metadata before they are mapped.
+        val mapper = classes.flatMap { it.methods }.single { method ->
+            calls(method).any { it.isCall(FCENSOR_EXTENSION, "trackDto") }
+        }
+        assertEquals(
+            listOf("Lcom/yandex/music/shared/dto/track/TrackDto;"),
+            mapper.parameterTypes.map(Any::toString),
+            "The list is merged into the wrong method",
+        )
+        assertEquals(track.type, mapper.returnType, "The hooked mapper does not build the track model")
+        assertEquals(
+            listOf(Opcode.INVOKE_STATIC_RANGE, Opcode.MOVE_RESULT_OBJECT, Opcode.CHECK_CAST, Opcode.MOVE_OBJECT_FROM16),
+            mapper.implementation!!.instructions.take(4).map { it.opcode },
+            "The track mapper does not replace its argument first",
+        )
+        assertTrue(
+            helper.implementation!!.instructions.any { instruction ->
+                instruction.opcode == Opcode.IPUT_OBJECT &&
+                    ((instruction as? ReferenceInstruction)?.reference as? FieldReference)?.let { field ->
+                        field.definingClass == track.type && field.name == "c"
+                    } == true
+            },
+            "Track title helper does not store the title",
+        )
+        assertTrue(
+            track.methods.filter { it.name == "<init>" }.any { constructor ->
+                calls(constructor).any { it.isCall(track.type, "nyandexFcensorTitle") }
+            },
+            "Track constructor does not call the title helper",
         )
     }
 

@@ -76,6 +76,8 @@ val nyandexSettingsPatch = patch(
                 setAttribute("android:name", SETTINGS_ACTIVITY)
                 setAttribute("android:exported", "false")
                 setAttribute("android:label", "Nyandex")
+                // The app opts out of predictive back; the settings page opts in for itself.
+                setAttribute("android:enableOnBackInvokedCallback", "true")
             }
         }
 
