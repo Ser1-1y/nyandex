@@ -1,3 +1,9 @@
+## [1.9.0](https://github.com/Ser1-1y/nyandex/compare/v1.8.0...v1.9.0) (2026-11-28)
+
+### ✨ New Features
+
+* Added support for F_ckCensor - a library of uncensored music that replaces the censored versions and restores deleted tracks. Modified music marked with 🛑 ([70c0171](https://github.com/Ser1-1y/nyandex/commit/70c0171298758127721befba2c2e7821316da76b))
+
 ## [1.8.0](https://github.com/Ser1-1y/nyandex/compare/v1.7.0...v1.8.0) (2026-11-25)
 
 ### ✨ New Features
