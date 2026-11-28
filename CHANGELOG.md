@@ -1,3 +1,15 @@
+## [1.12.0](https://github.com/Ser1-1y/nyandex/compare/v1.11.0...v1.12.0) (2026-11-28)
+
+### ✨ New Features
+
+* F_ckCensor adds lyrics from its list, search results and releases on artist profiles ([8625ed9](https://github.com/Ser1-1y/nyandex/commit/8625ed9f69b28b64712386802b1ddfd64fc8a74e))
+* group patches into categories in Morphe Manager ([061d6f2](https://github.com/Ser1-1y/nyandex/commit/061d6f25294c3083c30f4bb71a51552ff3e5e13b))
+* Monet theme is enabled by default ([fd40b53](https://github.com/Ser1-1y/nyandex/commit/fd40b53196312770addc7c80b8682156698f4075))
+
+### 🐛 Bug Fixes
+
+* F_ckCensor no longer breaks track loading when it is switched off ([3525f46](https://github.com/Ser1-1y/nyandex/commit/3525f46f5446613ad54fd9f709023b56149ef75f))
+
 ## [1.11.0](https://github.com/Ser1-1y/nyandex/compare/v1.10.0...v1.11.0) (2026-11-28)
 
 ### ✨ New Features
