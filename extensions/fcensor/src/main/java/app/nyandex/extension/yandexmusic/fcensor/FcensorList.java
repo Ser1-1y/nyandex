@@ -58,15 +58,18 @@ final class FcensorList {
          * {@code {"tracks": [{"id", "index"?}], "albums": [...]}}, tracks in display order.
          */
         final Map<String, String> artists;
+        /** Track id to the URL of the list's own lyrics for it, an {@code .lrc} or a text file. */
+        final Map<String, String> lyrics;
 
         Parsed(Map<String, String> replacements, Map<String, String> titles,
                Map<String, String> metadata, Map<String, String> albums,
-               Map<String, String> artists) {
+               Map<String, String> artists, Map<String, String> lyrics) {
             this.replacements = replacements;
             this.titles = titles;
             this.metadata = metadata;
             this.albums = albums;
             this.artists = artists;
+            this.lyrics = lyrics;
         }
     }
 
@@ -80,6 +83,7 @@ final class FcensorList {
 
             Map<String, String> titles = new LinkedHashMap<>();
             Map<String, JSONObject> trackMeta = new LinkedHashMap<>();
+            Map<String, String> lyrics = new LinkedHashMap<>();
             Map<String, JSONObject> albumMeta = new LinkedHashMap<>();
             // Track id to the album whose track list holds it, with its place there.
             Map<String, JSONObject> trackAlbums = new LinkedHashMap<>();
@@ -111,6 +115,11 @@ final class FcensorList {
                             titles.put(trackId, title);
                         }
                         trackMeta.put(trackId, meta);
+                        JSONObject fc = meta.optJSONObject("__fckCensor");
+                        String lyricsUrl = httpsify(fc != null ? optString(fc, "lyrics") : null);
+                        if (lyricsUrl != null) {
+                            lyrics.put(trackId, lyricsUrl);
+                        }
                     }
                 }
 
@@ -199,7 +208,8 @@ final class FcensorList {
                     Collections.unmodifiableMap(titles),
                     Collections.unmodifiableMap(metadata),
                     Collections.unmodifiableMap(listAlbums),
-                    Collections.unmodifiableMap(artistReleases));
+                    Collections.unmodifiableMap(artistReleases),
+                    Collections.unmodifiableMap(lyrics));
         } catch (Throwable t) {
             Log.w(Fcensor.TAG, "Cannot parse the replacement list", t);
             return null;
@@ -215,7 +225,8 @@ final class FcensorList {
                     Collections.unmodifiableMap(stringMap(root.optJSONObject("titles"))),
                     Collections.unmodifiableMap(stringMap(root.optJSONObject("metadata"))),
                     Collections.unmodifiableMap(stringMap(root.optJSONObject("albums"))),
-                    Collections.unmodifiableMap(stringMap(root.optJSONObject("artists"))));
+                    Collections.unmodifiableMap(stringMap(root.optJSONObject("artists"))),
+                    Collections.unmodifiableMap(stringMap(root.optJSONObject("lyrics"))));
         } catch (Throwable t) {
             Log.w(Fcensor.TAG, "Cannot read the replacement list cache", t);
             return null;

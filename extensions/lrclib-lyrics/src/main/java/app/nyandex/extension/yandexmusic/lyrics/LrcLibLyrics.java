@@ -35,6 +35,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -435,10 +436,12 @@ public final class LrcLibLyrics {
             id.setAccessible(true);
             Object trackId = id.get(track);
             if (!(trackId instanceof String)) return false;
-            for (String format : DISK_FORMATS) {
-                String[] cached = CACHE.get(trackId + "|" + format);
-                if (cached == null) cached = readDisk((String) trackId, format);
-                if (cached != null && cached.length > 0) return true;
+            for (String savedId : new String[]{(String) trackId, FCENSOR_PREFIX + trackId}) {
+                for (String format : DISK_FORMATS) {
+                    String[] cached = CACHE.get(savedId + "|" + format);
+                    if (cached == null) cached = readDisk(savedId, format);
+                    if (cached != null && cached.length > 0) return true;
+                }
             }
         } catch (Throwable throwable) {
             Log.w(TAG, "Cannot check saved lyrics", throwable);
@@ -533,6 +536,14 @@ public final class LrcLibLyrics {
      * @throws IOException If LRCLIB cannot be reached.
      */
     private static String[] load(String trackId, String requested) throws IOException {
+        // The F_ckCensor list's own lyrics come first and are saved apart from LRCLIB's, so lyrics
+        // LRCLIB gave the track before do not hide them.
+        String listUrl = fcensorLyricsUrl(trackId);
+        if (listUrl != null) {
+            String[] listLyrics = loadFcensor(trackId, requested, listUrl);
+            if (listLyrics != null) return listLyrics;
+        }
+
         String cacheKey = trackId + '|' + requested;
         String[] cached = CACHE.get(cacheKey);
         if (cached != null) return cached.length == 0 ? null : cached;
@@ -566,6 +577,63 @@ public final class LrcLibLyrics {
                 LOCKS.remove(cacheKey, lock);
             }
         }
+    }
+
+    private static final String FCENSOR_CLASS = "app.nyandex.extension.yandexmusic.fcensor.Fcensor";
+    private static volatile Method fcensorLyricsUrl;
+    private static volatile boolean fcensorMissing;
+
+    /** Saved list lyrics use this prefix in place of the track id, apart from LRCLIB's answers. */
+    private static final String FCENSOR_PREFIX = "fc-";
+
+    /** The F_ckCensor list's lyrics URL for the track, when that patch is applied and has one. */
+    private static String fcensorLyricsUrl(String trackId) {
+        if (fcensorMissing) return null;
+        try {
+            Method method = fcensorLyricsUrl;
+            if (method == null) {
+                method = Class.forName(FCENSOR_CLASS).getMethod("lyricsUrl", String.class);
+                fcensorLyricsUrl = method;
+            }
+            return (String) method.invoke(null, trackId);
+        } catch (ClassNotFoundException | NoSuchMethodException missing) {
+            fcensorMissing = true;
+            return null;
+        } catch (Throwable throwable) {
+            Log.w(TAG, "Cannot ask F_ckCensor for lyrics", throwable);
+            return null;
+        }
+    }
+
+    /**
+     * The F_ckCensor list's own lyrics: they match the replacement audio, so they come before
+     * LRCLIB. An {@code .lrc} file answers both formats (plain text without its timestamps); a
+     * text file answers as text. Saved like LRCLIB's answers, under {@link #FCENSOR_PREFIX}.
+     */
+    private static String[] loadFcensor(String trackId, String requested, String url) throws IOException {
+        String savedId = FCENSOR_PREFIX + trackId;
+        String cacheKey = savedId + '|' + requested;
+        String[] cached = CACHE.get(cacheKey);
+        if (cached == null) cached = readDisk(savedId, requested);
+        if (cached != null && cached.length > 0) {
+            CACHE.put(cacheKey, cached);
+            return cached;
+        }
+        String body = get(url);
+        if (body == null || body.trim().isEmpty()) return null;
+        String[] lyrics;
+        boolean synced = url.split("\\?")[0].toLowerCase(Locale.ROOT).endsWith(".lrc");
+        if (!synced) {
+            lyrics = new String[]{LrcLibCore.FORMAT_TEXT, body.trim()};
+        } else if (LrcLibCore.FORMAT_LRC.equals(requested)) {
+            lyrics = new String[]{LrcLibCore.FORMAT_LRC, body.trim()};
+        } else {
+            lyrics = new String[]{LrcLibCore.FORMAT_TEXT, LrcLibCore.stripTimestamps(body).trim()};
+        }
+        CACHE.put(cacheKey, lyrics);
+        writeDisk(savedId, requested, lyrics);
+        Log.d(TAG, "Using F_ckCensor " + lyrics[0] + " lyrics for track " + trackId);
+        return lyrics;
     }
 
     /** The lock of a track and format; release with {@code LOCKS.remove(key, lock)}. */
@@ -723,7 +791,8 @@ public final class LrcLibLyrics {
 
     /** Where a new answer for the track is written. */
     private static File targetDirectory(String trackId) {
-        return setting(KEEP_DOWNLOADED_KEY, true) && DOWNLOADED.contains(trackId) ? keepDirectory() : cacheDirectory();
+        String id = trackId.startsWith(FCENSOR_PREFIX) ? trackId.substring(FCENSOR_PREFIX.length()) : trackId;
+        return setting(KEEP_DOWNLOADED_KEY, true) && DOWNLOADED.contains(id) ? keepDirectory() : cacheDirectory();
     }
 
     /** Move a track's saved answers (every format) between the two directories. */

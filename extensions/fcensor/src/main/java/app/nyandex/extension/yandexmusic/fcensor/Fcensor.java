@@ -85,9 +85,10 @@ public final class Fcensor {
 
     private static volatile Map<String, String> replacements = Collections.emptyMap();
     private static volatile Map<String, String> titles = Collections.emptyMap();
-    private static volatile Map<String, String> metadata = Collections.emptyMap();
-    private static volatile Map<String, String> albums = Collections.emptyMap();
+    static volatile Map<String, String> metadata = Collections.emptyMap();
+    static volatile Map<String, String> albums = Collections.emptyMap();
     static volatile Map<String, String> artists = Collections.emptyMap();
+    private static volatile Map<String, String> lyrics = Collections.emptyMap();
     private static volatile boolean loadedOnce;
     private static volatile Context context;
     private static volatile String fileInfoClassName;
@@ -214,6 +215,18 @@ public final class Fcensor {
         }
         ((ImageView) view).setImageResource(icon);
         return true;
+    }
+
+    /**
+     * The URL of the list's own lyrics for the track (an {@code .lrc} file or plain text), or
+     * null. Called by the LRCLIB lyrics extension, which prefers these lyrics: they belong to the
+     * replacement audio.
+     */
+    public static String lyricsUrl(String trackId) {
+        if (trackId == null || !enabled()) {
+            return null;
+        }
+        return lyrics.get(trackId);
     }
 
     /** Whether the track gets the badge: it has replacement audio and the badge is switched on. */
@@ -511,7 +524,7 @@ public final class Fcensor {
         gson = gsonClass.getDeclaredConstructor().newInstance();
     }
 
-    private static String gsonToJson(Object value) throws Exception {
+    static String gsonToJson(Object value) throws Exception {
         prepareGson();
         return (String) gsonToJson.invoke(gson, value);
     }
@@ -519,6 +532,12 @@ public final class Fcensor {
     static Object gsonFromJson(String json, Type type) throws Exception {
         prepareGson();
         return gsonFromJson.invoke(gson, json, type);
+    }
+
+    /** Parse with a given Gson instance, such as the app's own, which knows its polymorphic DTOs. */
+    static Object gsonFromJson(Object instance, String json, Type type) throws Exception {
+        prepareGson();
+        return gsonFromJson.invoke(instance, json, type);
     }
 
     /** {@code OK} of the availability enum: the one with OK and NOT_AVAILABLE constants. */
@@ -692,6 +711,7 @@ public final class Fcensor {
         metadata = parsed.metadata;
         albums = parsed.albums;
         artists = parsed.artists;
+        lyrics = parsed.lyrics;
         loadedOnce = true;
         writeCache(parsed);
         Log.i(TAG, "Loaded " + parsed.replacements.size() + " tracks, "
@@ -765,6 +785,9 @@ public final class Fcensor {
             if (!parsed.artists.isEmpty()) {
                 artists = parsed.artists;
             }
+            if (!parsed.lyrics.isEmpty()) {
+                lyrics = parsed.lyrics;
+            }
             loadedOnce = !parsed.replacements.isEmpty();
         } catch (Throwable t) {
             Log.w(TAG, "Cannot read the replacement list cache", t);
@@ -786,6 +809,7 @@ public final class Fcensor {
             root.put("metadata", new JSONObject(parsed.metadata));
             root.put("albums", new JSONObject(parsed.albums));
             root.put("artists", new JSONObject(parsed.artists));
+            root.put("lyrics", new JSONObject(parsed.lyrics));
             try (OutputStreamWriter writer = new OutputStreamWriter(
                     new FileOutputStream(temporary), StandardCharsets.UTF_8)) {
                 writer.write(root.toString());

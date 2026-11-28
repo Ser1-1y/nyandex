@@ -21,8 +21,11 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +42,30 @@ import java.util.concurrent.ConcurrentHashMap;
 @SuppressWarnings("unused")
 public final class FcensorApi {
     private static final String ARTIST_TRACKS = "artists/{artistId}/tracks";
+    private static final String SEARCH = "search/instant/mixed";
+    /** The artist profile loads its blocks by URL: {@code /artists/{id}/tracks}, {@code /artists/{id}/blocks/...}. */
+    private static final String ARTIST_URL = "/artists/";
+    private static final String ALBUMS_BLOCK = "blocks/artist-albums";
+    /**
+     * The albums block added to a profile loads the artist's similar-artists carousel, which the
+     * server always answers (the albums block of an artist without catalog albums is an error),
+     * marked so the hook swaps its items for the list's albums.
+     */
+    private static final String SIMILAR_BLOCK = "blocks/similar-artists";
+    private static final String LIST_ALBUMS_MARKER = "fckcensor-albums";
+    private static final String ARTIST_SKELETON = "artists/{artistId}/skeletons/";
+    private static final String TRACKS_BLOCK_TYPE = "ARTIST_POPULAR_TRACKS";
+    private static final String ALBUMS_BLOCK_TYPE = "ARTIST_ALBUMS";
+    private static final String ALBUM_ENTITY_TYPE = "album_item";
+
+    /**
+     * The app's own Gson, which has the adapters of its polymorphic DTOs (skeleton blocks,
+     * carousel entities); found once in the Retrofit call wrappers.
+     */
+    private static volatile Object appGson;
+    private static int gsonSearches;
+    private static final int SEARCH_TRACKS = 10;
+    private static final int SEARCH_ALBUMS = 5;
     private static final String ARTIST_PREFIX = "artists/{artistId}/";
     private static final String TRACKS_URL = "https://api.music.yandex.net/tracks?track-ids=";
 
@@ -137,6 +164,7 @@ public final class FcensorApi {
             return;
         }
         try {
+            if (appGson == null && gsonSearches++ < 20) findAppGson(call);
             // The adapter keeps Retrofit's call, which has the arguments and the request factory.
             Object inner = call;
             for (Field field : call.getClass().getDeclaredFields()) {
@@ -158,8 +186,35 @@ public final class FcensorApi {
                     template = relativeUrl(value);
                 }
             }
-            if (template == null || !template.startsWith(ARTIST_PREFIX) || arguments == null
-                    || arguments.length == 0 || !(arguments[0] instanceof String)) {
+            if (template == null && arguments != null && arguments.length > 0
+                    && arguments[0] instanceof String && ((String) arguments[0]).startsWith(ARTIST_URL)) {
+                artistBlock((String) arguments[0], response);
+                return;
+            }
+            if (template == null || arguments == null || arguments.length == 0
+                    || !(arguments[0] instanceof String)) {
+                return;
+            }
+            if (template.startsWith(SEARCH)) {
+                Object searchBody = objectField(response);
+                Object searchResult = searchBody != null ? objectField(searchBody) : null;
+                if (searchResult != null) addSearchResults(searchResult, (String) arguments[0], arguments);
+                return;
+            }
+            if (!template.startsWith(ARTIST_PREFIX)) {
+                return;
+            }
+            if (template.startsWith(ARTIST_SKELETON)) {
+                Object skeletonBody = objectField(response);
+                Object skeleton = skeletonBody != null ? objectField(skeletonBody) : null;
+                String artistId = null;
+                for (Object argument : arguments) {
+                    if (argument instanceof String && ((String) argument).matches("\\d+")) {
+                        artistId = (String) argument;
+                        break;
+                    }
+                }
+                if (skeleton != null && artistId != null) addProfileBlocks(call, skeleton, artistId);
                 return;
             }
             String artistId = (String) arguments[0];
@@ -286,6 +341,442 @@ public final class FcensorApi {
         if (added > 0) {
             adjustPager(page, added);
             Log.d(Fcensor.TAG, "Added " + added + " album(s) to an artist page");
+        }
+    }
+
+    /**
+     * Search: the list's removed and renamed tracks and its own albums, which the catalog search
+     * cannot find, like the desktop addon's search merge. Every word of the query must occur in
+     * the title or artists; exact titles come first, then titles that start with the query.
+     * They go after the first result (Yandex's best result) on the first page only.
+     */
+    private static void addSearchResults(Object page, String query, Object[] arguments) throws Exception {
+        Field listField = jsonFieldOf(page.getClass(), "results");
+        if (listField == null) return;
+        for (Object argument : arguments) {
+            // The page number is the first int argument.
+            if (argument instanceof Integer) {
+                if ((Integer) argument > 0) return;
+                break;
+            }
+        }
+        String text = normalize(query);
+        if (text.isEmpty()) return;
+        String[] words = text.split(" ");
+        List<SearchEntry> index = searchIndex();
+        List<SearchEntry> tracks = new ArrayList<>();
+        List<SearchEntry> albums = new ArrayList<>();
+        for (SearchEntry entry : index) {
+            boolean all = true;
+            for (String word : words) all &= entry.key.contains(word);
+            if (all) (entry.album ? albums : tracks).add(entry);
+        }
+        if (tracks.isEmpty() && albums.isEmpty()) return;
+        Comparator<SearchEntry> byScore = (a, b) -> Integer.compare(a.score(text), b.score(text));
+        Collections.sort(tracks, byScore);
+        Collections.sort(albums, byScore);
+
+        Type itemType = itemType(listField);
+        List<Object> list = mutableList(page, listField);
+        Set<String> present = new HashSet<>();
+        for (Object item : list) {
+            Object track = item != null ? jsonField(item, "track") : null;
+            if (track != null) present.add(Fcensor.dtoId(track));
+            Object album = item != null ? jsonField(item, "album") : null;
+            if (album != null) present.add("album:" + Fcensor.dtoId(album));
+        }
+
+        List<String> fetch = new ArrayList<>();
+        for (int i = 0; i < tracks.size() && i < SEARCH_TRACKS; i++) {
+            String id = tracks.get(i).id;
+            if (!isListOnly(id) && !FETCHED.containsKey(id)) fetch.add(id);
+        }
+        fetchTracks(fetch);
+
+        List<Object> add = new ArrayList<>();
+        for (int i = 0; i < tracks.size() && i < SEARCH_TRACKS; i++) {
+            String id = tracks.get(i).id;
+            if (present.contains(id)) continue;
+            String json = FETCHED.containsKey(id) ? FETCHED.get(id) : Fcensor.listTrack(id, null, null).toString();
+            JSONObject item = new JSONObject().put("type", "track").put("track", new JSONObject(json));
+            Object dto = Fcensor.gsonFromJson(item.toString(), itemType);
+            if (dto != null) add.add(dto);
+        }
+        for (int i = 0; i < albums.size() && i < SEARCH_ALBUMS; i++) {
+            String id = albums.get(i).id;
+            if (present.contains("album:" + id)) continue;
+            JSONObject album = Fcensor.albumJson(id);
+            if (album == null) continue;
+            album.remove("volumes");
+            JSONObject item = new JSONObject().put("type", "album").put("album", album);
+            Object dto = Fcensor.gsonFromJson(item.toString(), itemType);
+            if (dto != null) add.add(dto);
+        }
+        if (add.isEmpty()) return;
+        list.addAll(Math.min(1, list.size()), add);
+    }
+
+    private static final class SearchEntry {
+        final String id;
+        final boolean album;
+        final String title;
+        final String key;
+
+        SearchEntry(String id, boolean album, String title, String artists) {
+            this.id = id;
+            this.album = album;
+            this.title = normalize(title);
+            this.key = normalize(title + " " + artists);
+        }
+
+        int score(String query) {
+            return title.equals(query) ? 0 : title.startsWith(query) ? 1 : 2;
+        }
+    }
+
+    private static volatile List<SearchEntry> searchIndex;
+    private static volatile Map<String, String> searchIndexFor;
+
+    /**
+     * The searchable entries: list tracks the list gives a title (removed or renamed tracks and
+     * the list's own tracks) and the list's own albums. Rebuilt when the list is reloaded.
+     */
+    private static List<SearchEntry> searchIndex() throws Exception {
+        Map<String, String> metadata = Fcensor.metadata;
+        List<SearchEntry> index = searchIndex;
+        if (index != null && searchIndexFor == metadata) return index;
+        index = new ArrayList<>();
+        for (Map.Entry<String, String> entry : metadata.entrySet()) {
+            JSONObject meta = new JSONObject(entry.getValue());
+            String title = meta.optString("title", "");
+            if (title.isEmpty()) continue;
+            index.add(new SearchEntry(entry.getKey(), false, title, artistNames(meta.optJSONArray("artists"))));
+        }
+        for (Map.Entry<String, String> entry : Fcensor.albums.entrySet()) {
+            JSONObject album = new JSONObject(entry.getValue());
+            String title = album.optString("title", "");
+            if (title.isEmpty()) continue;
+            index.add(new SearchEntry(entry.getKey(), true, title, artistNames(album.optJSONArray("artists"))));
+        }
+        searchIndex = index;
+        searchIndexFor = metadata;
+        return index;
+    }
+
+    private static String artistNames(JSONArray artists) {
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; artists != null && i < artists.length(); i++) {
+            JSONObject artist = artists.optJSONObject(i);
+            if (artist != null) names.append(artist.optString("name", "")).append(' ');
+        }
+        return names.toString();
+    }
+
+    /** Lower case, ё as е, and only letters and digits separated by single spaces. */
+    private static String normalize(String text) {
+        if (text == null) return "";
+        String lower = text.toLowerCase(Locale.ROOT).replace('ё', 'е');
+        StringBuilder out = new StringBuilder(lower.length());
+        boolean space = true;
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                out.append(c);
+                space = false;
+            } else if (!space) {
+                out.append(' ');
+                space = true;
+            }
+        }
+        return out.toString().trim();
+    }
+
+    /**
+     * A block of the artist profile, loaded by URL: the popular tracks block gets the list's
+     * tracks like the artist's track list, the albums carousel gets the list's own albums.
+     */
+    private static void artistBlock(String url, Object response) throws Exception {
+        String path = url.substring(ARTIST_URL.length()).split("\\?")[0];
+        int slash = path.indexOf('/');
+        if (slash <= 0) return;
+        String artistId = path.substring(0, slash);
+        String block = path.substring(slash + 1);
+        String releases = Fcensor.artists.get(artistId);
+        if (releases == null) return;
+        Object body = objectField(response);
+        Object result = body != null ? objectField(body) : null;
+        if (result == null) return;
+        JSONObject inserts = new JSONObject(releases);
+        if (block.equals("tracks")) {
+            addTracks(result, inserts.optJSONArray("tracks"));
+        } else if (block.equals(ALBUMS_BLOCK)) {
+            addCarouselAlbums(result, inserts.optJSONArray("albums"));
+        } else if (block.equals(SIMILAR_BLOCK) && url.contains(LIST_ALBUMS_MARKER)) {
+            Field items = jsonFieldOf(result.getClass(), "items");
+            if (items != null) mutableList(result, items).clear();
+            addCarouselAlbums(result, inserts.optJSONArray("albums"));
+        }
+    }
+
+    /** Find the app's Gson: the instance with the most adapter factories reachable from a call. */
+    private static void findAppGson(Object root) {
+        try {
+            Class<?> gsonClass = Class.forName("com.google.gson.Gson");
+            Object[] best = {null};
+            int[] bestFactories = {-1};
+            java.util.IdentityHashMap<Object, Boolean> seen = new java.util.IdentityHashMap<>();
+            walkForGson(root, gsonClass, 0, seen, best, bestFactories);
+            if (best[0] != null) appGson = best[0];
+        } catch (Throwable t) {
+            Log.w(Fcensor.TAG, "Cannot find the app's Gson", t);
+        }
+    }
+
+    private static void walkForGson(Object value, Class<?> gsonClass, int depth,
+                                    java.util.IdentityHashMap<Object, Boolean> seen,
+                                    Object[] best, int[] bestFactories) throws Exception {
+        if (value == null || depth > 4 || seen.put(value, Boolean.TRUE) != null) return;
+        Class<?> type = value.getClass();
+        if (gsonClass.isInstance(value)) {
+            int factories = 0;
+            for (Field field : gsonClass.getDeclaredFields()) {
+                if (field.getType() == List.class && !Modifier.isStatic(field.getModifiers())) {
+                    field.setAccessible(true);
+                    Object list = field.get(value);
+                    if (list instanceof List) factories = Math.max(factories, ((List<?>) list).size());
+                }
+            }
+            if (factories > bestFactories[0]) {
+                bestFactories[0] = factories;
+                best[0] = value;
+            }
+            return;
+        }
+        if (type.isPrimitive() || type.isEnum() || value instanceof String || value instanceof Number) return;
+        if (value instanceof List) {
+            for (Object item : (List<?>) value) walkForGson(item, gsonClass, depth + 1, seen, best, bestFactories);
+            return;
+        }
+        if (type.getName().startsWith("java.") || type.getName().startsWith("android.")) return;
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+                field.setAccessible(true);
+                walkForGson(field.get(value), gsonClass, depth + 1, seen, best, bestFactories);
+            }
+        }
+    }
+
+    /**
+     * The profile of an artist whose catalog releases are all removed has no tracks and no
+     * albums block: the server leaves empty blocks out. For an artist the list adds releases to,
+     * the missing blocks are added to the profile's artist tab, shaped like the server's; they
+     * then load {@code /artists/{id}/tracks} and the albums block, which get the list's releases.
+     */
+    private static void addProfileBlocks(Object call, Object skeleton, String artistId) throws Exception {
+        String releases = Fcensor.artists.get(artistId);
+        Object gson = appGson;
+        if (releases == null || gson == null) return;
+        JSONObject inserts = new JSONObject(releases);
+        boolean wantTracks = inserts.optJSONArray("tracks") != null;
+        boolean wantAlbums = inserts.optJSONArray("albums") != null;
+        if (!wantTracks && !wantAlbums) return;
+
+        // The blocks list to extend: the first tab's blocks, or the skeleton's own blocks.
+        Field topField = jsonFieldOf(skeleton.getClass(), "blocks");
+        if (topField == null) return;
+        Object top = topField.get(skeleton);
+        Object owner = skeleton;
+        Field blocksField = topField;
+        if (top instanceof List) {
+            for (Object block : (List<?>) top) {
+                Object data = block != null ? jsonField(block, "data") : null;
+                Object tabs = data != null ? jsonField(data, "tabs") : null;
+                if (tabs instanceof List && !((List<?>) tabs).isEmpty() && ((List<?>) tabs).get(0) != null) {
+                    Object tab = ((List<?>) tabs).get(0);
+                    Field tabBlocks = jsonFieldOf(tab.getClass(), "blocks");
+                    if (tabBlocks != null) {
+                        owner = tab;
+                        blocksField = tabBlocks;
+                    }
+                    break;
+                }
+            }
+        }
+        List<Object> blocks = mutableList(owner, blocksField);
+        Set<String> types = new HashSet<>();
+        for (Object block : blocks) {
+            if (block == null) continue;
+            JSONObject json = new JSONObject(Fcensor.gsonToJson(block));
+            types.add(json.optString("type"));
+        }
+        Type blockType = itemType(blocksField);
+        int position = 0;
+        if (wantTracks && !types.contains(TRACKS_BLOCK_TYPE)) {
+            Object block = parseBlock(call, profileBlock(artistId, TRACKS_BLOCK_TYPE,
+                    "artist_popular_tracks", "Популярные треки", "/artists/" + artistId + "/tracks", "tracks").toString(), blockType);
+            if (block != null) blocks.add(position++, block);
+        }
+        if (wantAlbums && !types.contains(ALBUMS_BLOCK_TYPE)) {
+            Object block = parseBlock(call, profileBlock(artistId, ALBUMS_BLOCK_TYPE,
+                    "artist_albums", "Альбомы", "/artists/" + artistId + "/" + SIMILAR_BLOCK + "?" + LIST_ALBUMS_MARKER + "=1", "albums").toString(), blockType);
+            if (block != null) blocks.add(position, block);
+        }
+    }
+
+    /**
+     * Skeleton blocks are an interface the app parses with its skeleton Gson, a separate instance
+     * with the skeleton adapter registered. Every Gson reachable from the call is tried once; the
+     * one that parses a block is kept.
+     */
+    private static volatile Object skeletonGson;
+
+    private static Object parseBlock(Object call, String json, Type type) throws Exception {
+        Object known = skeletonGson;
+        if (known != null) return Fcensor.gsonFromJson(known, json, type);
+        Class<?> gsonClass = Class.forName("com.google.gson.Gson");
+        List<Object> found = new ArrayList<>();
+        collectGsons(call, gsonClass, 0, new java.util.IdentityHashMap<>(), found);
+        for (Object candidate : found) {
+            try {
+                Object block = Fcensor.gsonFromJson(candidate, json, type);
+                if (block != null) {
+                    skeletonGson = candidate;
+                    return block;
+                }
+            } catch (Exception ignored) {
+                // Not the skeleton Gson.
+            }
+        }
+        Log.w(Fcensor.TAG, "No Gson can parse a profile block");
+        return null;
+    }
+
+    private static void collectGsons(Object value, Class<?> gsonClass, int depth,
+                                     java.util.IdentityHashMap<Object, Boolean> seen, List<Object> found) {
+        if (value == null || depth > 7 || seen.put(value, Boolean.TRUE) != null) return;
+        if (gsonClass.isInstance(value)) {
+            found.add(value);
+            return;
+        }
+        Class<?> type = value.getClass();
+        if (type.isPrimitive() || type.isEnum() || value instanceof CharSequence || value instanceof Number) return;
+        if (value instanceof Iterable) {
+            for (Object item : (Iterable<?>) value) collectGsons(item, gsonClass, depth + 1, seen, found);
+            return;
+        }
+        if (value instanceof java.util.Map) {
+            for (Object item : ((java.util.Map<?, ?>) value).values()) collectGsons(item, gsonClass, depth + 1, seen, found);
+            return;
+        }
+        if (type.isArray()) {
+            if (!type.getComponentType().isPrimitive()) {
+                for (Object item : (Object[]) value) collectGsons(item, gsonClass, depth + 1, seen, found);
+            }
+            return;
+        }
+        String name = type.getName();
+        if (name.startsWith("java.") || name.startsWith("android.") || name.startsWith("kotlin.")) return;
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+                try {
+                    field.setAccessible(true);
+                    collectGsons(field.get(value), gsonClass, depth + 1, seen, found);
+                } catch (Throwable ignored) {
+                    // Inaccessible field.
+                }
+            }
+        }
+    }
+
+    /** A profile block in the server's shape: loads {@code uri}, "view all" opens the artist's list. */
+    private static JSONObject profileBlock(String artistId, String type, String id, String title,
+                                           String uri, String all) throws Exception {
+        JSONObject data = new JSONObject()
+                .put("showPolicy", "SHOW_AND_LOAD")
+                .put("source", new JSONObject().put("count", 0).put("uri", uri))
+                .put("title", title)
+                .put("viewAllAction", new JSONObject()
+                        .put("deeplink", "yandexmusic://artist/" + artistId + "/all/" + all)
+                        .put("weblink", "/artist/" + artistId + "/" + all));
+        return new JSONObject().put("data", data).put("id", id).put("type", type);
+    }
+
+    /**
+     * The albums carousel holds polymorphic entities, so a list album is made from an album
+     * entity already in it: same class and shape, with the album's id, title, cover and artists
+     * replaced and the other album's extras (trailer, restrictions) dropped.
+     */
+    private static void addCarouselAlbums(Object carousel, JSONArray inserts) throws Exception {
+        Field listField = jsonFieldOf(carousel.getClass(), "items");
+        if (listField == null || inserts == null || inserts.length() == 0) return;
+        List<Object> list = mutableList(carousel, listField);
+        Object template = null;
+        JSONObject templateJson = null;
+        Set<String> present = new HashSet<>();
+        for (Object item : list) {
+            if (item == null) continue;
+            JSONObject json = new JSONObject(Fcensor.gsonToJson(item));
+            JSONObject data = json.optJSONObject("data");
+            JSONObject album = data != null ? data.optJSONObject("album") : null;
+            if (album == null) continue;
+            present.add(album.optString("id"));
+            if (template == null) {
+                template = item;
+                templateJson = json;
+            }
+        }
+        Object gson = appGson;
+        if (template == null && gson == null) return;
+
+        int added = 0;
+        for (int i = 0; i < inserts.length(); i++) {
+            JSONObject insert = inserts.getJSONObject(i);
+            String id = insert.getString("id");
+            if (present.contains(id)) continue;
+            JSONObject source = Fcensor.albumJson(id);
+            if (source == null) continue;
+            JSONObject json = templateJson != null ? new JSONObject(templateJson.toString()) : new JSONObject()
+                    .put("type", ALBUM_ENTITY_TYPE)
+                    .put("data", new JSONObject()
+                            .put("album", new JSONObject().put("albumType", "album").put("cover", new JSONObject()))
+                            .put("artists", new JSONArray().put(new JSONObject())));
+            JSONObject data = json.getJSONObject("data");
+            data.remove("trailer");
+            JSONObject album = data.getJSONObject("album");
+            album.remove("contentRestrictions");
+            album.put("id", id);
+            album.put("title", source.optString("title", ""));
+            JSONObject cover = album.optJSONObject("cover");
+            if (cover != null) {
+                for (java.util.Iterator<String> keys = cover.keys(); keys.hasNext(); ) {
+                    String key = keys.next();
+                    if (key.toLowerCase(Locale.ROOT).contains("uri")) cover.put(key, source.optString("coverUri", ""));
+                }
+                if (!cover.has("uri") && source.has("coverUri")) cover.put("uri", source.optString("coverUri"));
+            }
+            JSONArray artists = source.optJSONArray("artists");
+            JSONArray templateArtists = data.optJSONArray("artists");
+            if (artists != null && templateArtists != null && templateArtists.length() > 0) {
+                JSONArray replaced = new JSONArray();
+                for (int a = 0; a < artists.length(); a++) {
+                    JSONObject artist = artists.optJSONObject(a);
+                    if (artist == null) continue;
+                    JSONObject copy = new JSONObject(templateArtists.getJSONObject(0).toString());
+                    copy.remove("contentRestrictions");
+                    copy.put("id", artist.optString("id"));
+                    copy.put("name", artist.optString("name"));
+                    replaced.put(copy);
+                }
+                data.put("artists", replaced);
+            }
+            Object dto = template != null
+                    ? Fcensor.gsonFromJson(json.toString(), template.getClass())
+                    : Fcensor.gsonFromJson(gson, json.toString(), itemType(listField));
+            if (dto == null) continue;
+            insertAt(list, dto, insert.has("index") ? insert.getInt("index") : -1);
+            added++;
         }
     }
 
