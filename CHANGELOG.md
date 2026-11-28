@@ -1,3 +1,9 @@
+## [1.11.0](https://github.com/Ser1-1y/nyandex/compare/v1.10.0...v1.11.0) (2026-11-28)
+
+### ✨ New Features
+
+* Lyrics from LRCLIB work in offline mode for tracks with saved lyrics ([6d0fe2b](https://github.com/Ser1-1y/nyandex/commit/6d0fe2b164a1d9f9f52c88d07284cc0fef081ecf))
+
 ## [1.10.0](https://github.com/Ser1-1y/nyandex/compare/v1.9.0...v1.10.0) (2026-11-28)
 
 ### ✨ New Features
