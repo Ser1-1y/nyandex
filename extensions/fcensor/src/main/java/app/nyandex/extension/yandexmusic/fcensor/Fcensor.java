@@ -275,8 +275,9 @@ public final class Fcensor {
      * names do not matter: only its {@code @SerializedName} JSON names do.
      */
     public static Object trackDto(Object dto) {
+        // The patched mapper uses the result as its argument: never turn a DTO into null.
         if (dto == null || !enabled()) {
-            return null;
+            return dto;
         }
         try {
             String trackId = dtoId(dto);

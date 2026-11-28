@@ -487,7 +487,7 @@ final class FcensorList {
     /** Album volumes list the album's tracks; positions are counted from one, like the API. */
     private static void collectAlbumTracks(String albumId, JSONObject album,
                                            Map<String, JSONObject> result) throws Exception {
-        if (!isNumber(albumId)) {
+        if (!isNumber(albumId) || albumId.length() > 18) {
             return;
         }
         JSONArray volumes = album.optJSONArray("volumes");
