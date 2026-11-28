@@ -77,7 +77,7 @@ internal val MONET_COLORS = linkedMapOf(
 val monetThemePatch = patch(
     name = "Тема Monet",
     description = "(Android 12+) Окрашивает большУю часть элементов интерфейсов в цвета Material You, генерируемые из Ваших обоев.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
     category("Кастомизация")
