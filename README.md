@@ -6,8 +6,14 @@
 > **Nyandex is fully vibe-coded.** All of the actual coding work has 
 > been done by AI.
 
-Yandex Music patches for [Morphe](https://morphe.software): lyrics from LRCLIB, a Material You
-theme, hideable bottom-bar tabs, haptic feedback, an in-app settings page, and privacy fixes.
+Yandex Music patches for [Morphe](https://morphe.software):
+- Uncensored tracks restored with F_ckCensor
+- Lyrics from LRCLIB
+- Material You theme
+- Hideable bottom bar tabs
+- Haptic feedback
+- An in-app settings page
+- Telemetry removal
 
 Nyandex is not affiliated with Yandex or Morphe.
 
