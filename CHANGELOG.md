@@ -1,3 +1,9 @@
+## [1.10.0](https://github.com/Ser1-1y/nyandex/compare/v1.9.0...v1.10.0) (2026-11-28)
+
+### ✨ New Features
+
+* F_ckCensor support, republished because the v1.9.0 release failed to publish ([3efa2f7](https://github.com/Ser1-1y/nyandex/commit/3efa2f718fd1a91db6c387b823c098c0b9642371))
+
 ## [1.9.0](https://github.com/Ser1-1y/nyandex/compare/v1.8.0...v1.9.0) (2026-11-28)
 
 ### ✨ New Features
