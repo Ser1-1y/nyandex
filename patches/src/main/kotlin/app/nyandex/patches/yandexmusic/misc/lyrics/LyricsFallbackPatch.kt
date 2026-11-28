@@ -30,6 +30,7 @@ import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
@@ -74,7 +75,68 @@ val lyricsFallbackPatch = patch(
         hookLyricsRepository()
         hookNextQueueItem(trackType)
         hookTrackCacheRow()
+        hookOfflineLyricsGate(trackType)
     }
+}
+
+/**
+ * Keep the player's lyrics button enabled in offline mode for tracks with saved lyrics.
+ *
+ * The button's controller combines the current track, whether the app is online and whether
+ * lyrics are shown, then decides the button state: no lyrics format for the track or not
+ * online gives Disabled, otherwise the lyrics are loaded (On) or the button is Off. In offline
+ * mode every track gets Disabled, even downloaded tracks whose LRCLIB lyrics are saved.
+ *
+ * The decision reads the track from the triple, unboxes the online flag and asks a static
+ * method for the track's lyrics format. Right after the unboxing, the extension replaces the
+ * flag: unchanged online, and "online" offline when saved lyrics exist for the track. Loading
+ * then goes through the lyrics repository, which answers from the saved lyrics.
+ */
+private fun hookOfflineLyricsGate(trackType: String) {
+    val sites = mutableListOf<Triple<ClassDef, Method, Triple<Int, Int, Int>>>()
+    classDefForEach { classDef ->
+        classDef.methods.forEach { method ->
+            if (method.implementation == null) return@forEach
+            val instructions = method.instructionsList()
+            instructions.forEachIndexed { index, instruction ->
+                val reference = instruction.methodReference() ?: return@forEachIndexed
+                if (reference.definingClass != "Ljava/lang/Boolean;" || reference.name != "booleanValue") return@forEachIndexed
+                val result = instructions.getOrNull(index + 1) ?: return@forEachIndexed
+                if (result.opcode != Opcode.MOVE_RESULT) return@forEachIndexed
+                val flag = (result as OneRegisterInstruction).registerA
+                val cast = instructions.subList(maxOf(0, index - 8), index).lastOrNull { candidate ->
+                    candidate.opcode == Opcode.CHECK_CAST &&
+                        ((candidate as ReferenceInstruction).reference as? TypeReference)?.type == trackType
+                } ?: return@forEachIndexed
+                val track = (cast as OneRegisterInstruction).registerA
+                // The lyrics format of the track: a static call taking only the track.
+                val asksFormat = instructions.subList(index + 2, minOf(instructions.size, index + 12)).any { candidate ->
+                    candidate.opcode == Opcode.INVOKE_STATIC &&
+                        candidate.methodReference()?.parameterTypes?.map(Any::toString) == listOf(trackType) &&
+                        candidate.methodReference()?.returnType?.startsWith("L") == true
+                }
+                // The online flag is the first of the two flags: the "shown" flag is unboxed next.
+                val nextFlag = instructions.subList(index + 2, minOf(instructions.size, index + 8)).any { candidate ->
+                    candidate.methodReference()?.let { it.definingClass == "Ljava/lang/Boolean;" && it.name == "booleanValue" } == true
+                }
+                if (asksFormat && nextFlag) sites += Triple(classDef, method, Triple(index + 2, track, flag))
+            }
+        }
+    }
+    val (owner, method, site) = sites.singleOrNull()
+        ?: throw PatchException("Offline lyrics gate was not found (${sites.size} candidates)")
+    val (index, track, flag) = site
+    if (track > 15 || flag > 15) throw PatchException("Offline lyrics gate registers are too high")
+
+    // A plain call without labels: labels only resolve at the start of a method.
+    mutableMethodOf(owner.type, method).addInstructions(
+        index,
+        """
+            invoke-static {v$track, v$flag}, $LRCLIB_EXTENSION->offlineLyrics(${OBJECT}Z)Z
+            move-result v$flag
+        """,
+    )
+    logger.info("Hooked offline lyrics gate in ${owner.type}.${method.name}")
 }
 
 /**

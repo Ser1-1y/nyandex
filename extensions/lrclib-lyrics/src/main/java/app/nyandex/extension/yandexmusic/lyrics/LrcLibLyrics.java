@@ -411,6 +411,37 @@ public final class LrcLibLyrics {
     }
 
     /**
+     * Whether the player may offer lyrics for a track. The lyrics button's controller passes
+     * whether the app is online; in offline mode it disables the button for every track. Saved
+     * lyrics (in memory or on disk) are allowed anyway, and the repository then answers from
+     * them without the network.
+     *
+     * @param track The track model; its id is the String field {@code a}.
+     */
+    public static boolean offlineLyrics(Object track, boolean allowed) {
+        if (allowed || track == null) return allowed;
+        return savedLyrics(track);
+    }
+
+    /** Whether lyrics are saved (in memory or on disk) for the track model's id. */
+    private static boolean savedLyrics(Object track) {
+        try {
+            java.lang.reflect.Field id = track.getClass().getDeclaredField("a");
+            id.setAccessible(true);
+            Object trackId = id.get(track);
+            if (!(trackId instanceof String)) return false;
+            for (String format : DISK_FORMATS) {
+                String[] cached = CACHE.get(trackId + "|" + format);
+                if (cached == null) cached = readDisk((String) trackId, format);
+                if (cached != null && cached.length > 0) return true;
+            }
+        } catch (Throwable throwable) {
+            Log.w(TAG, "Cannot check saved lyrics", throwable);
+        }
+        return false;
+    }
+
+    /**
      * Called first by the patched lyrics download (a suspend function). On a background thread
      * it returns false and the caller loads right away. On the main thread, where the "Show
      * lyrics" sheet calls it, the lyrics are loaded on a background thread instead: this returns

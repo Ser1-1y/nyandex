@@ -610,6 +610,25 @@ class YandexMusicPatchApplyTest {
             "Track constructor does not call the lyrics helper",
         )
 
+        // Offline mode: the lyrics button's online flag goes through the extension, right after
+        // it is unboxed, so tracks with saved lyrics keep the button.
+        val gate = classes.flatMap { it.methods }.filter { method ->
+            calls(method).any { it.isCall(LRCLIB_EXTENSION, "offlineLyrics") }
+        }
+        assertEquals(1, gate.size, "The lyrics button's online flag is not checked for saved lyrics")
+        val gateInstructions = gate.single().implementation!!.instructions.toList()
+        val gateCall = gateInstructions.indexOfFirst { instruction ->
+            ((instruction as? ReferenceInstruction)?.reference as? MethodReference)?.let {
+                it.definingClass == LRCLIB_EXTENSION && it.name == "offlineLyrics"
+            } == true
+        }
+        assertTrue(
+            gateCall >= 2 && ((gateInstructions[gateCall - 2] as ReferenceInstruction).reference as MethodReference).let {
+                it.definingClass == "Ljava/lang/Boolean;" && it.name == "booleanValue"
+            },
+            "The saved lyrics check does not follow the online flag",
+        )
+
         // Lyrics repository: the download method returns the LRCLIB helper's result right away.
         val repository = classes.single { classDef ->
             classDef.methods.any { it.name == "nyandexLrcLibLyrics" }
