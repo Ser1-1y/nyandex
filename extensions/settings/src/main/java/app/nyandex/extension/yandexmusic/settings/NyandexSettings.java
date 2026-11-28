@@ -149,32 +149,22 @@ public final class NyandexSettings {
 
     /** Whether the «Тактильный отклик» patch is applied (its extension class is in the app). */
     static boolean hapticsAvailable() {
+        return classPresent(HAPTICS_CLASS);
+    }
+
+    /** Whether an extension class is in the app, that is, whether its patch is applied. */
+    private static boolean classPresent(String name) {
         try {
-            Class.forName(HAPTICS_CLASS);
+            Class.forName(name);
             return true;
         } catch (Throwable ignored) {
             return false;
         }
-    }
-
-    static boolean hapticsEnabled(String key, boolean fallback) {
-        SharedPreferences preferences = preferences();
-        return preferences == null ? fallback : preferences.getBoolean(key, fallback);
-    }
-
-    static void setHapticsEnabled(String key, boolean enabled) {
-        SharedPreferences preferences = preferences();
-        if (preferences != null) preferences.edit().putBoolean(key, enabled).apply();
     }
 
     /** Whether the F_ckCensor patch is applied (its extension class is in the app). */
     static boolean fcensorAvailable() {
-        try {
-            Class.forName(FCENSOR_CLASS);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return classPresent(FCENSOR_CLASS);
     }
 
     static boolean preference(String key, boolean fallback) {

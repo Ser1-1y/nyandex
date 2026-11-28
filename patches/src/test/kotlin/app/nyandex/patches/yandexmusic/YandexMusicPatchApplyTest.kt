@@ -12,14 +12,19 @@ import app.morphe.patcher.PatcherConfig
 import app.nyandex.patches.yandexmusic.misc.account.isolatePassportAccountPatch
 import app.nyandex.patches.yandexmusic.misc.billing.disablePlayBillingPatch
 import app.nyandex.patches.yandexmusic.misc.entitlement.unlockYandexPlusPatch
+import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_EXTENSION
 import app.nyandex.patches.yandexmusic.misc.fcensor.fcensorPatch
+import app.nyandex.patches.yandexmusic.misc.haptics.HAPTICS_HOOK
 import app.nyandex.patches.yandexmusic.misc.haptics.hapticFeedbackPatch
+import app.nyandex.patches.yandexmusic.misc.lyrics.LRCLIB_EXTENSION
 import app.nyandex.patches.yandexmusic.misc.lyrics.lyricsFallbackPatch
 import app.nyandex.patches.yandexmusic.misc.promo.hidePromoPatch
+import app.nyandex.patches.yandexmusic.misc.settings.BOTTOM_TABS_HOOK
 import app.nyandex.patches.yandexmusic.misc.settings.hideBottomBarTabsPatch
 import app.nyandex.patches.yandexmusic.misc.settings.nyandexSettingsPatch
 import app.nyandex.patches.yandexmusic.misc.theme.monetThemePatch
 import app.nyandex.patches.yandexmusic.misc.network.blockPlusEventsPatch
+import app.nyandex.patches.yandexmusic.misc.network.SHARE_LINKS_EXTENSION as SHARE_LINKS
 import app.nyandex.patches.yandexmusic.misc.network.cleanShareLinksPatch
 import app.nyandex.patches.yandexmusic.misc.network.removeTrackingHeadersPatch
 import app.nyandex.patches.yandexmusic.misc.signature.spoofFirebaseCertPatch
@@ -55,16 +60,11 @@ private const val ISOLATED_ACCOUNT_TYPE = "com.yandex.passport.morphe"
 private const val BILLING_MARKER = "app.nyandex.yandexmusic.BILLING_DISABLED"
 private const val TELEMETRY_MARKER = "app.nyandex.yandexmusic.TELEMETRY_DISABLED"
 private const val TRACKING_MARKER = "X-Nyandex-Disabled-"
-private const val LRCLIB_EXTENSION = "Lapp/nyandex/extension/yandexmusic/lyrics/LrcLibLyrics;"
 private const val NYANDEX_SETTINGS = "Lapp/nyandex/extension/yandexmusic/settings/NyandexSettings;"
 private const val SETTINGS_ENTRY = "Lapp/nyandex/extension/yandexmusic/settings/SettingsEntry;"
 private const val SETTINGS_ACTIVITY_TYPE = "Lapp/nyandex/extension/yandexmusic/settings/NyandexSettingsActivity;"
-private const val BOTTOM_TABS_HOOK = "Lapp/nyandex/extension/yandexmusic/settings/BottomTabsHook;"
-private const val HAPTICS_HOOK = "Lapp/nyandex/extension/yandexmusic/haptics/HapticsHook;"
 private const val PROMO_HOOK = "Lapp/nyandex/extension/yandexmusic/settings/PromoHook;"
-private const val SHARE_LINKS = "Lapp/nyandex/extension/yandexmusic/share/ShareLinks;"
 private const val MONET_COLORS = "Lapp/nyandex/extension/yandexmusic/monet/MonetColors;"
-private const val FCENSOR_EXTENSION = "Lapp/nyandex/extension/yandexmusic/fcensor/Fcensor;"
 
 private val BILLING_LITERALS = listOf(
     "com.android.vending.billing.InAppBillingService.BIND",

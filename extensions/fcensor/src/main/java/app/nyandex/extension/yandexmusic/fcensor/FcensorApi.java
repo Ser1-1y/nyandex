@@ -21,9 +21,10 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.net.URLEncoder;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -60,7 +61,7 @@ public final class FcensorApi {
      * track id in the arguments, including those inside request bodies.
      */
     public static void request(Object call) {
-        if (call == null) {
+        if (call == null || !Fcensor.enabled()) {
             return;
         }
         try {
@@ -229,7 +230,7 @@ public final class FcensorApi {
         Type itemType = itemType(listField);
         List<Object> list = mutableList(page, listField);
 
-        List<String> present = new ArrayList<>();
+        Set<String> present = new HashSet<>();
         for (Object item : list) present.add(item != null ? Fcensor.dtoId(item) : null);
         List<JSONObject> missing = new ArrayList<>();
         List<String> fetch = new ArrayList<>();
@@ -254,8 +255,8 @@ public final class FcensorApi {
             added++;
         }
         if (added > 0) {
-            adjustPager(page, added, list.size());
-            Log.i(Fcensor.TAG, "Added " + added + " track(s) to an artist page");
+            adjustPager(page, added);
+            Log.d(Fcensor.TAG, "Added " + added + " track(s) to an artist page");
         }
     }
 
@@ -266,7 +267,7 @@ public final class FcensorApi {
         }
         Type itemType = itemType(listField);
         List<Object> list = mutableList(page, listField);
-        List<String> present = new ArrayList<>();
+        Set<String> present = new HashSet<>();
         for (Object item : list) present.add(item != null ? Fcensor.dtoId(item) : null);
 
         int added = 0;
@@ -283,8 +284,8 @@ public final class FcensorApi {
             added++;
         }
         if (added > 0) {
-            adjustPager(page, added, list.size());
-            Log.i(Fcensor.TAG, "Added " + added + " album(s) to an artist page");
+            adjustPager(page, added);
+            Log.d(Fcensor.TAG, "Added " + added + " album(s) to an artist page");
         }
     }
 
@@ -330,7 +331,7 @@ public final class FcensorApi {
      * The page size stays: the app computes the next page from it, and a changed size makes it
      * request pages that never line up, without end.
      */
-    private static void adjustPager(Object page, int added, int size) throws Exception {
+    private static void adjustPager(Object page, int added) throws Exception {
         Object pager = jsonField(page, "pager");
         if (pager == null) return;
         Field total = jsonFieldOf(pager.getClass(), "total");
@@ -379,7 +380,7 @@ public final class FcensorApi {
 
     /** The field of a class with the given JSON name, cached per class and name. */
     @SuppressWarnings("unchecked")
-    private static Field jsonFieldOf(Class<?> type, String name) throws Exception {
+    static Field jsonFieldOf(Class<?> type, String name) throws Exception {
         String key = type.getName() + '#' + name;
         Field cached = FIELDS.get(key);
         if (cached != null) return cached == NONE ? null : cached;

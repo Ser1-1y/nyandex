@@ -7,7 +7,6 @@
 
 package app.nyandex.patches.yandexmusic.misc.lyrics
 
-import app.morphe.patcher.StringComparisonType
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
@@ -15,23 +14,31 @@ import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.nyandex.patches.yandexmusic.shared.Constants.COMPATIBILITY_YANDEX_MUSIC
+import app.nyandex.patches.yandexmusic.shared.OBJECT
+import app.nyandex.patches.yandexmusic.shared.PARCELABLE
+import app.nyandex.patches.yandexmusic.shared.STRING
+import app.nyandex.patches.yandexmusic.util.fieldReference
+import app.nyandex.patches.yandexmusic.util.findTrackModel
 import app.nyandex.patches.yandexmusic.util.hasStringConstant
 import app.nyandex.patches.yandexmusic.util.instructionsList
 import app.nyandex.patches.yandexmusic.util.methodReference
 import app.nyandex.patches.yandexmusic.util.mutableMethodOf
+import app.nyandex.patches.yandexmusic.util.parameterRegisterCount
+import app.nyandex.patches.yandexmusic.util.requireField
+import app.nyandex.patches.yandexmusic.util.returnVoidIndexes
+import app.nyandex.patches.yandexmusic.util.stringValue
+import app.nyandex.patches.yandexmusic.util.thisRegister
+import app.nyandex.patches.yandexmusic.util.typeReference
+import app.nyandex.patches.yandexmusic.util.writesRegister
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
-import com.android.tools.smali.dexlib2.iface.reference.TypeReference
-import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import java.util.logging.Logger
@@ -40,25 +47,24 @@ private val logger = Logger.getLogger("YandexMusicLyricsFallback")
 
 internal const val LRCLIB_EXTENSION =
     "Lapp/nyandex/extension/yandexmusic/lyrics/LrcLibLyrics;"
-internal const val REMEMBER_TRACK_METHOD = "nyandexRememberLyricsTrack"
-internal const val LRCLIB_METHOD = "nyandexLrcLibLyrics"
-internal const val LYRICS_ENTRY_METHOD = "nyandexLyricsEntry"
-private const val COROUTINE_SUSPENDED = "COROUTINE_SUSPENDED"
-internal const val PREFETCH_NEXT_METHOD = "nyandexPrefetchNextLyrics"
-internal const val CACHE_ROW_METHOD = "nyandexLyricsCacheRow"
-private const val CACHE_ROW_TO_STRING = "TrackCacheRow(trackId="
-private const val CACHE_TYPE_LABEL = ", cacheType="
 
+// Names of the static helpers that the patch adds to the app's classes.
+private const val REMEMBER_TRACK_METHOD = "nyandexRememberLyricsTrack"
+private const val LRCLIB_METHOD = "nyandexLrcLibLyrics"
+private const val LYRICS_ENTRY_METHOD = "nyandexLyricsEntry"
+private const val PREFETCH_NEXT_METHOD = "nyandexPrefetchNextLyrics"
+private const val CACHE_ROW_METHOD = "nyandexLyricsCacheRow"
+
+// Markers that identify the app's classes by structure, not by their obfuscated names.
 /** Signing key of the lyrics request. Only the lyrics repository contains it. */
 private const val LYRICS_SIGN_KEY = "p93jhgh689SBReK6ghtw62"
-private const val TRACK_TO_STRING = "Track{id='"
+private const val COROUTINE_SUSPENDED = "COROUTINE_SUSPENDED"
+private const val CACHE_ROW_TO_STRING = "TrackCacheRow(trackId="
+private const val CACHE_TYPE_LABEL = ", cacheType="
 private const val LYRICS_HTTP_API = "Lcom/yandex/music/shared/lyrics/LyricsHttpApi;"
 private const val FILES_API = "Lcom/yandex/music/shared/lyrics/FilesApi;"
 private const val KOTLIN_UNIT = "Lkotlin/Unit;"
-private const val PARCELABLE = "Landroid/os/Parcelable;"
 
-private const val STRING = "Ljava/lang/String;"
-private const val OBJECT = "Ljava/lang/Object;"
 private const val LIST = "Ljava/util/List;"
 private const val ARRAY_LIST = "Ljava/util/ArrayList;"
 
@@ -106,7 +112,7 @@ private fun hookOfflineLyricsGate(trackType: String) {
                 val flag = (result as OneRegisterInstruction).registerA
                 val cast = instructions.subList(maxOf(0, index - 8), index).lastOrNull { candidate ->
                     candidate.opcode == Opcode.CHECK_CAST &&
-                        ((candidate as ReferenceInstruction).reference as? TypeReference)?.type == trackType
+                        candidate.typeReference() == trackType
                 } ?: return@forEachIndexed
                 val track = (cast as OneRegisterInstruction).registerA
                 // The lyrics format of the track: a static call taking only the track.
@@ -128,7 +134,7 @@ private fun hookOfflineLyricsGate(trackType: String) {
     val (index, track, flag) = site
     if (track > 15 || flag > 15) throw PatchException("Offline lyrics gate registers are too high")
 
-    // A plain call without labels: labels only resolve at the start of a method.
+    // A plain call without labels: labels of an inserted snippet only resolve at index 0.
     mutableMethodOf(owner.type, method).addInstructions(
         index,
         """
@@ -144,18 +150,16 @@ private fun hookOfflineLyricsGate(trackType: String) {
  * receives the track id, and it is called from several screens, so the constructor is the one
  * place that sees every track.
  *
- * Track model (`b0x` in 2026.11.2, `oqv` in 2026.11.1): `a` id, `c` title, `e` duration in
+ * Track model (a class renamed between builds): `a` id, `c` title, `e` duration in
  * milliseconds, `f` artists (their `toString()` returns the artist name).
  *
  * The same helper marks every track as having text and synced lyrics. The track's lyrics
- * availability (`jqv` in 2026.11.1: two booleans from the server's `lyricsInfo`) decides whether
+ * availability (a Parcelable of two booleans from the server's `lyricsInfo`) decides whether
  * the player offers lyrics at all and in which format; with both set the app asks for LRC, and
  * LRCLIB answers for tracks Yandex has no lyrics for too.
  */
 private fun hookTrackConstructor(): String {
-    val trackClass = classDefByStrings(TRACK_TO_STRING, StringComparisonType.EQUALS)
-        .singleOrNull { it.interfaces.contains(PARCELABLE) }
-        ?: throw PatchException("Track model was not found")
+    val trackClass = findTrackModel()
     val type = trackClass.type
 
     trackClass.requireField("a", STRING)
@@ -186,7 +190,7 @@ private fun hookTrackConstructor(): String {
             method.parameterTypes[5].toString() == LIST &&
             // The primary constructor; the Kotlin default-arguments overload delegates to it.
             method.instructionsList().any { instruction ->
-                val field = (instruction as? ReferenceInstruction)?.reference as? FieldReference
+                val field = instruction.fieldReference()
                 instruction.opcode == Opcode.IPUT_OBJECT &&
                     field?.definingClass == type && field.name == "a"
             }
@@ -219,9 +223,7 @@ private fun hookTrackConstructor(): String {
     )
     mutableTrack.methods.add(remember)
 
-    val returns = constructor.instructionsList().mapIndexedNotNull { index, instruction ->
-        index.takeIf { instruction.opcode == Opcode.RETURN_VOID }
-    }
+    val returns = constructor.returnVoidIndexes()
     if (returns.isEmpty()) throw PatchException("Track model constructor has no return")
     if (constructor.writesRegister(constructor.thisRegister())) {
         throw PatchException("Track model constructor reuses the this register")
@@ -238,9 +240,9 @@ private fun hookTrackConstructor(): String {
 }
 
 /**
- * Prefetch the lyrics of the next queue item. The player's queue state (`btt` in 2026.11.2) is
- * an interface; a single static helper (`ns8.G(btt)` in 2026.11.2) returns its next item, a
- * playable interface (`lpn`) whose no-argument getter returns the track model or null. The
+ * Prefetch the lyrics of the next queue item. The player's queue state is an interface; a single
+ * static helper taking it returns its next item, a playable interface whose no-argument getter
+ * returns the track model or null. The
  * helper is used by the playback core (next-track preloading) as well as the player screen, so
  * it runs whenever the queue moves, in the background too.
  *
@@ -328,7 +330,7 @@ private fun hookNextQueueItem(trackType: String) {
 }
 
 /**
- * Lyrics come only from LRCLIB. The lyrics repository (`h8j` in 2026.11.2, `yli` in 2026.11.1)
+ * Lyrics come only from LRCLIB. The lyrics repository 
  * downloads lyrics in a suspend method `a(trackId, format, durationMs, continuation)`: it asks
  * the Yandex API for a signed download link, downloads the file and parses it with
  * `parser(trackInfo, info, format, content)`. The method now returns right away with the result
@@ -479,7 +481,7 @@ private fun hookLyricsRepository() {
     // either answers right away or lets the extension load in the background, returns the
     // COROUTINE_SUSPENDED marker and resumes the continuation later on the main thread.
     val suspended = instructions.firstNotNullOfOrNull { instruction ->
-        ((instruction as? ReferenceInstruction)?.reference as? FieldReference)?.takeIf { field ->
+        instruction.fieldReference()?.takeIf { field ->
             instruction.opcode == Opcode.SGET_OBJECT &&
                 runCatching { classDefBy(field.type).hasStringConstant(COROUTINE_SUSPENDED) }.getOrDefault(false)
         }
@@ -517,8 +519,9 @@ private fun hookLyricsRepository() {
     mutableRepository.methods.add(entry)
 
     // The download method returns the entry helper's result before any of its own code runs.
-    // No branches here: labels inside snippets for existing methods break in Morphe Manager.
-    val locals = method.implementation!!.registerCount - 5 // this, trackId, format, duration, continuation
+    // No branches here: labels in a snippet only resolve when it is inserted at index 0, and this
+    // one is kept label-free so it does not depend on that.
+    val locals = method.implementation!!.registerCount - method.parameterRegisterCount()
     if (locals < 3) throw PatchException("Lyrics download method has too few registers ($locals)")
     method.addInstructions(
         0,
@@ -543,10 +546,10 @@ private fun hookLyricsRepository() {
         }
     } ?: throw PatchException("Lyric views report method was not found")
     val unit = views.instructionsList().firstNotNullOfOrNull { instruction ->
-        ((instruction as? ReferenceInstruction)?.reference as? FieldReference)
+        instruction.fieldReference()
             ?.takeIf { instruction.opcode == Opcode.SGET_OBJECT && it.type == KOTLIN_UNIT }
     } ?: throw PatchException("Unit instance was not found in the lyric views report")
-    if (views.implementation!!.registerCount - views.parameterTypes.size - 1 < 2) {
+    if (views.implementation!!.registerCount - views.parameterRegisterCount() < 2) {
         throw PatchException("Lyric views report has too few registers")
     }
     views.addInstructions(
@@ -567,7 +570,7 @@ private fun hookLyricsRepository() {
 }
 
 /**
- * Load the lyrics of downloaded tracks. The app's track cache row (`i1x` in 2026.11.2,
+ * Load the lyrics of downloaded tracks. The app's track cache row (found by
  * `TrackCacheRow` in its toString) is built when a track is cached or downloaded and whenever the
  * cache database is read. Its constructor hands the track id and the cache type enum
  * (TemporaryCache, AutoCache, SmartCache, PermanentStrong, PermanentWeak) to the extension.
@@ -622,18 +625,18 @@ private fun hookTrackCacheRow() {
     mutableRow.methods.add(helper)
 
     var hooked = 0
-    mutableRow.methods.filter { it.name == "<init>" && it != helper }.forEach { constructor ->
+    mutableRow.methods.filter { it.name == "<init>" }.forEach { constructor ->
         val instructions = constructor.instructionsList()
         // Only the constructor that sets the fields; a delegating one would report the row twice.
         val setsId = instructions.any { instruction ->
-            val field = (instruction as? ReferenceInstruction)?.reference as? FieldReference
+            val field = instruction.fieldReference()
             instruction.opcode == Opcode.IPUT_OBJECT && field?.definingClass == row.type && field.name == idField.name
         }
         if (!setsId) return@forEach
         if (constructor.writesRegister(constructor.thisRegister())) {
             throw PatchException("Track cache row constructor reuses the this register")
         }
-        instructions.mapIndexedNotNull { index, instruction -> index.takeIf { instruction.opcode == Opcode.RETURN_VOID } }
+        constructor.returnVoidIndexes()
             .asReversed()
             .forEach { index ->
                 constructor.addInstructions(index, "invoke-static/range {p0 .. p0}, ${row.type}->$CACHE_ROW_METHOD(${row.type})V")
@@ -646,43 +649,17 @@ private fun hookTrackCacheRow() {
 
 /** The first instance field of [owner] read after the string constant [label]. */
 private fun Method.fieldAfterString(label: String, owner: String): FieldReference? {
-    val instructions = implementation?.instructions?.toList() ?: return null
-    val start = instructions.indexOfFirst { instruction ->
-        ((instruction as? ReferenceInstruction)?.reference as? StringReference)?.string == label
-    }
+    val instructions = instructionsList()
+    val start = instructions.indexOfFirst { it.stringValue() == label }
     if (start < 0) return null
     return instructions.drop(start + 1).firstNotNullOfOrNull { instruction ->
-        ((instruction as? ReferenceInstruction)?.reference as? FieldReference)
+        instruction.fieldReference()
             ?.takeIf { instruction.opcode == Opcode.IGET_OBJECT && it.definingClass == owner }
     }
 }
 
-private fun ClassDef.requireField(name: String, type: String) {
-    if (fields.none { it.name == name && it.type == type }) {
-        throw PatchException("${this.type} has no field $name:$type")
-    }
-}
-
 private fun Method.references(definingClass: String, name: String): Boolean =
-    implementation?.instructions?.any { instruction ->
+    instructionsList().any { instruction ->
         val reference = instruction.methodReference()
         reference?.definingClass == definingClass && reference.name == name
-    } == true
-
-private fun MutableMethod.thisRegister(): Int {
-    val implementation = implementation ?: throw PatchException("$name has no implementation")
-    val parameterRegisters = parameterTypes.sumOf { type ->
-        val t = type.toString()
-        if (t == "J" || t == "D") 2 else 1
-    }
-    return implementation.registerCount - parameterRegisters - 1
-}
-
-private fun MutableMethod.writesRegister(register: Int): Boolean =
-    instructionsList().any { instruction ->
-        instruction.opcode.setsRegister() &&
-            when (instruction) {
-                is OneRegisterInstruction -> instruction.registerA == register
-                else -> false
-            }
     }

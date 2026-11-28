@@ -26,8 +26,7 @@ private const val DISABLED_ACTION = "app.nyandex.yandexmusic.BILLING_DISABLED"
  * forced by the entitlement patch, and the replacement keeps the mod from talking to
  * the real billing service.
  *
- * Longest values must come first where one is a prefix of another; the shared replacement
- * helper also prefers the most specific match.
+ * The shared replacement helper prefers the longest matching value, so the order here does not matter.
  */
 private val BILLING_STRINGS = arrayOf(
     "com.android.vending.billing.InAppBillingService.BIND",

@@ -295,25 +295,25 @@ public final class NyandexSettingsActivity extends Activity {
                 NyandexSettings.text("Buttons and tabs", "Кнопки и вкладки"),
                 NyandexSettings.text("Bottom bar, player controls, like, switches",
                         "Нижняя панель, управление плеером, лайк, переключатели"),
-                NyandexSettings.hapticsEnabled(NyandexSettings.HAPTICS_BUTTONS_KEY, true),
-                checked -> NyandexSettings.setHapticsEnabled(NyandexSettings.HAPTICS_BUTTONS_KEY, checked)));
+                NyandexSettings.preference(NyandexSettings.HAPTICS_BUTTONS_KEY, true),
+                checked -> NyandexSettings.setPreference(NyandexSettings.HAPTICS_BUTTONS_KEY, checked)));
         hapticRows.add(addSwitchRow(
                 NyandexSettings.text("Other taps", "Остальные нажатия"),
                 NyandexSettings.text("Rows, covers and controls without a button role",
                         "Строки, обложки и элементы без роли кнопки"),
-                NyandexSettings.hapticsEnabled(NyandexSettings.HAPTICS_OTHER_TAPS_KEY, false),
-                checked -> NyandexSettings.setHapticsEnabled(NyandexSettings.HAPTICS_OTHER_TAPS_KEY, checked)));
+                NyandexSettings.preference(NyandexSettings.HAPTICS_OTHER_TAPS_KEY, false),
+                checked -> NyandexSettings.setPreference(NyandexSettings.HAPTICS_OTHER_TAPS_KEY, checked)));
         hapticRows.add(addSwitchRow(
                 NyandexSettings.text("Long press", "Долгое нажатие"),
                 NyandexSettings.text("When a context menu opens or an item is held",
                         "Когда открывается меню или элемент удерживают"),
-                NyandexSettings.hapticsEnabled(NyandexSettings.HAPTICS_LONG_PRESS_KEY, true),
-                checked -> NyandexSettings.setHapticsEnabled(NyandexSettings.HAPTICS_LONG_PRESS_KEY, checked)));
+                NyandexSettings.preference(NyandexSettings.HAPTICS_LONG_PRESS_KEY, true),
+                checked -> NyandexSettings.setPreference(NyandexSettings.HAPTICS_LONG_PRESS_KEY, checked)));
         hapticRows.add(addSwitchRow(
                 NyandexSettings.text("Pull to refresh", "Обновление свайпом"),
                 null,
-                NyandexSettings.hapticsEnabled(NyandexSettings.HAPTICS_REFRESH_KEY, true),
-                checked -> NyandexSettings.setHapticsEnabled(NyandexSettings.HAPTICS_REFRESH_KEY, checked)));
+                NyandexSettings.preference(NyandexSettings.HAPTICS_REFRESH_KEY, true),
+                checked -> NyandexSettings.setPreference(NyandexSettings.HAPTICS_REFRESH_KEY, checked)));
             // The system "Touch feedback" setting turns every haptic off, so the switches do nothing then.
         boolean systemHaptics = true;
         try {
@@ -556,7 +556,7 @@ public final class NyandexSettingsActivity extends Activity {
      */
     private void toggleHaptic(View view, boolean checked) {
         if (!NyandexSettings.hapticsAvailable()
-                || !NyandexSettings.hapticsEnabled(NyandexSettings.HAPTICS_BUTTONS_KEY, true)) {
+                || !NyandexSettings.preference(NyandexSettings.HAPTICS_BUTTONS_KEY, true)) {
             return;
         }
         int effect = Build.VERSION.SDK_INT >= 34

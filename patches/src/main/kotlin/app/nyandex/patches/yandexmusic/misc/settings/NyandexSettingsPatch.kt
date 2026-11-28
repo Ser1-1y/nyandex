@@ -17,6 +17,9 @@ import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.nyandex.patches.yandexmusic.shared.Constants.COMPATIBILITY_YANDEX_MUSIC
+import app.nyandex.patches.yandexmusic.shared.FUNCTION0
+import app.nyandex.patches.yandexmusic.shared.STRING
+import app.nyandex.patches.yandexmusic.util.fieldReference
 import app.nyandex.patches.yandexmusic.util.hasStringConstant
 import app.nyandex.patches.yandexmusic.util.instructionsList
 import app.nyandex.patches.yandexmusic.util.methodReference
@@ -26,7 +29,6 @@ import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
@@ -35,11 +37,11 @@ import java.util.logging.Logger
 
 private val logger = Logger.getLogger("YandexMusicNyandexSettings")
 
-internal const val SETTINGS_EXTENSION = "extensions/settings.mpe"
-internal const val NYANDEX_SETTINGS_CLASS = "Lapp/nyandex/extension/yandexmusic/settings/NyandexSettings;"
-internal const val SETTINGS_ENTRY_CLASS = "Lapp/nyandex/extension/yandexmusic/settings/SettingsEntry;"
-internal const val SETTINGS_ACTIVITY = "app.nyandex.extension.yandexmusic.settings.NyandexSettingsActivity"
-internal const val SETTINGS_ROW_METHOD = "nyandexSettingsRow"
+private const val SETTINGS_EXTENSION = "extensions/settings.mpe"
+private const val NYANDEX_SETTINGS_CLASS = "Lapp/nyandex/extension/yandexmusic/settings/NyandexSettings;"
+private const val SETTINGS_ENTRY_CLASS = "Lapp/nyandex/extension/yandexmusic/settings/SettingsEntry;"
+private const val SETTINGS_ACTIVITY = "app.nyandex.extension.yandexmusic.settings.NyandexSettingsActivity"
+private const val SETTINGS_ROW_METHOD = "nyandexSettingsRow"
 
 /** Makes `NyandexSettings.<name>()` return true, so the settings page shows that patch's section. */
 internal fun enableSettingsSection(name: String) {
@@ -52,14 +54,12 @@ internal fun enableSettingsSection(name: String) {
  * Compose test tags of settings blocks. The row goes on top of the first block found: "Offline and
  * downloads" opens the settings screen; the Collection block is the fallback.
  */
-private val TOP_BLOCK_TAGS = listOf("offline_block", "collection_settings_block")
-
 /** The Collection block draws a link row; its composables are reused for the Nyandex row. */
 private const val COLLECTION_BLOCK_TAG = "collection_settings_block"
 
-private const val STRING = "Ljava/lang/String;"
+private val TOP_BLOCK_TAGS = listOf("offline_block", COLLECTION_BLOCK_TAG)
+
 private const val INTEGER = "Ljava/lang/Integer;"
-private const val FUNCTION0 = "Lkotlin/jvm/functions/Function0;"
 
 val nyandexSettingsPatch = patch(
     name = "Настройки Nyandex",
@@ -118,7 +118,8 @@ private fun addSettingsRow() {
 
     val headerIndex = instructions.indexOfFirst { it.methodReference() == composables.header }
     if (headerIndex < 0) throw PatchException("The $tag settings block draws no section header")
-    val composerRegister = (instructions[headerIndex] as FiveRegisterInstruction).registerD
+    val composerRegister = (instructions[headerIndex] as? FiveRegisterInstruction)?.registerD
+        ?: throw PatchException("The $tag settings block header call does not use five-register form")
 
     blockClass.methods.add(createRowHelper(blockType, composables))
     block.addInstructions(
@@ -180,7 +181,7 @@ private fun findSettingsComposables(): SettingsComposables {
         ?: throw PatchException("Settings collection block was not found")
     val method = blockClass.methods.singleOrNull { it.hasStringConstant(COLLECTION_BLOCK_TAG) }
         ?: throw PatchException("Settings collection block method was not found")
-    val instructions = method.implementation!!.instructions.toList()
+    val instructions = method.instructionsList()
 
     // The composer is the fourth parameter of a block composable.
     val composerType = method.parameterTypes.getOrNull(3)?.toString()
@@ -206,10 +207,11 @@ private fun findSettingsComposables(): SettingsComposables {
     val modifierType = row.parameterTypes[3].toString()
 
     // The icon of the existing link row: `const vX, icon` + `Integer.valueOf(vX)` before it.
-    val valueOfIndex = (rowIndex - 1 downTo 0).first { index ->
+    val valueOfIndex = (rowIndex - 1 downTo 0).firstOrNull { index ->
         instructions[index].methodReference()?.let { it.definingClass == INTEGER && it.name == "valueOf" } == true
-    }
-    val iconRegister = (instructions[valueOfIndex] as FiveRegisterInstruction).registerC
+    } ?: throw PatchException("Integer.valueOf of the settings row icon was not found")
+    val iconRegister = (instructions[valueOfIndex] as? FiveRegisterInstruction)?.registerC
+        ?: throw PatchException("Integer.valueOf of the settings row icon does not use five-register form")
     val icon = (valueOfIndex - 1 downTo 0).firstNotNullOfOrNull { index ->
         val instruction = instructions[index]
         if (instruction is NarrowLiteralInstruction &&
@@ -224,7 +226,7 @@ private fun findSettingsComposables(): SettingsComposables {
     // The empty modifier: a singleton object `sget-object Lxpk;->a:Lxpk;` that implements it.
     val modifier = instructions.mapNotNull { instruction ->
         if (instruction.opcode != Opcode.SGET_OBJECT) return@mapNotNull null
-        (instruction as ReferenceInstruction).reference as? FieldReference
+        instruction.fieldReference()
     }.firstOrNull { field ->
         field.definingClass == field.type && classDefBy(field.type).interfaces.contains(modifierType)
     } ?: throw PatchException("Empty Compose modifier was not found")

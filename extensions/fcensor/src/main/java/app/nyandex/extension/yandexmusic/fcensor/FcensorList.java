@@ -7,6 +7,8 @@
 
 package app.nyandex.extension.yandexmusic.fcensor;
 
+import android.util.Log;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -14,6 +16,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -197,7 +200,8 @@ final class FcensorList {
                     Collections.unmodifiableMap(metadata),
                     Collections.unmodifiableMap(listAlbums),
                     Collections.unmodifiableMap(artistReleases));
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.w(Fcensor.TAG, "Cannot parse the replacement list", t);
             return null;
         }
     }
@@ -212,7 +216,8 @@ final class FcensorList {
                     Collections.unmodifiableMap(stringMap(root.optJSONObject("metadata"))),
                     Collections.unmodifiableMap(stringMap(root.optJSONObject("albums"))),
                     Collections.unmodifiableMap(stringMap(root.optJSONObject("artists"))));
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.w(Fcensor.TAG, "Cannot read the replacement list cache", t);
             return null;
         }
     }
@@ -269,7 +274,7 @@ final class FcensorList {
     }
 
     /** The first album id the list uses for albums that are not in the catalog. */
-    static final long LIST_ALBUM_BASE = 2_000_000_000L;
+    private static final long LIST_ALBUM_BASE = 2_000_000_000L;
 
     /**
      * An album of the list's own (an id from {@link #LIST_ALBUM_BASE}, so the catalog does not
@@ -299,7 +304,7 @@ final class FcensorList {
             if (volume != null) {
                 for (int i = 0; i < volume.length(); i++) {
                     Object item = volume.opt(i);
-                    Object id = item instanceof JSONObject ? ((JSONObject) item).opt("id") : item;
+                    Object id = volumeItemId(item);
                     if (id != null && id != JSONObject.NULL) {
                         volumeIds.put(String.valueOf(id));
                     }
@@ -423,7 +428,7 @@ final class FcensorList {
             JSONArray volume = volumes.optJSONArray(v);
             for (int i = 0; volume != null && i < volume.length(); i++) {
                 Object item = volume.opt(i);
-                Object id = item instanceof JSONObject ? ((JSONObject) item).opt("id") : item;
+                Object id = volumeItemId(item);
                 JSONObject track = id != null ? tracks.get(String.valueOf(id)) : null;
                 JSONArray artists = track != null ? track.optJSONArray("artists") : null;
                 if (artists == null || artists.length() == 0) {
@@ -453,27 +458,34 @@ final class FcensorList {
         if (order == null || order.length() == 0) {
             return releases;
         }
-        List<String> rank = new ArrayList<>();
+        Map<String, Integer> rank = new HashMap<>();
         for (int i = 0; i < order.length(); i++) {
-            rank.add(String.valueOf(order.opt(i)));
+            String id = String.valueOf(order.opt(i));
+            if (!rank.containsKey(id)) rank.put(id, i);
         }
-        List<JSONObject> items = new ArrayList<>();
+        List<JSONObject> sorted = new ArrayList<>();
         for (int i = 0; i < releases.length(); i++) {
-            items.add(releases.getJSONObject(i));
+            sorted.add(releases.getJSONObject(i));
         }
-        List<JSONObject> sorted = new ArrayList<>(items);
-        Collections.sort(sorted, (a, b) -> {
-            int ra = rank.indexOf(a.optString("id"));
-            int rb = rank.indexOf(b.optString("id"));
-            ra = ra < 0 ? rank.size() : ra;
-            rb = rb < 0 ? rank.size() : rb;
-            return ra != rb ? Integer.compare(ra, rb) : Integer.compare(items.indexOf(a), items.indexOf(b));
-        });
+        // A stable sort keeps the list's order among tracks of the same rank.
+        Collections.sort(sorted, (a, b) -> Integer.compare(
+                rankOf(rank, a.optString("id")), rankOf(rank, b.optString("id"))));
         JSONArray result = new JSONArray();
         for (JSONObject item : sorted) {
             result.put(item);
         }
         return result;
+    }
+
+    private static int rankOf(Map<String, Integer> rank, String id) {
+        Integer value = rank.get(id);
+        return value != null ? value : Integer.MAX_VALUE;
+    }
+
+    /** The track id of an album volume entry: a plain id or an object with an id. */
+    private static Object volumeItemId(Object item) {
+        Object id = item instanceof JSONObject ? ((JSONObject) item).opt("id") : item;
+        return id == JSONObject.NULL ? null : id;
     }
 
     /** The API's album has a year; the list has a release date, which the DTO cannot parse. */
@@ -501,7 +513,7 @@ final class FcensorList {
             }
             for (int i = 0; i < volume.length(); i++) {
                 Object item = volume.opt(i);
-                Object id = item instanceof JSONObject ? ((JSONObject) item).opt("id") : item;
+                Object id = volumeItemId(item);
                 if (id == null || id == JSONObject.NULL) {
                     continue;
                 }

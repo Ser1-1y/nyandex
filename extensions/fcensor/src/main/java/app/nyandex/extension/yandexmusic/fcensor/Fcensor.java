@@ -61,7 +61,6 @@ public final class Fcensor {
     private static final String CACHE_FILE = "nyandex-fcensor.json";
     private static final long REFRESH_MS = 6L * 60 * 60 * 1000;
     private static final long RETRY_MS = 5L * 60 * 1000;
-    private static final long MIN_ATTEMPT_GAP_MS = 30L * 1000;
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int READ_TIMEOUT_MS = 10000;
 
@@ -73,8 +72,16 @@ public final class Fcensor {
     /** The id of the Roskomnadzor block disclaimer, the same one the desktop addon removes. */
     private static final String RKN_DISCLAIMER = "65256e7f0ec8594f3459e3fa";
 
-    private static final Object LOCK = new Object();
     private static final AtomicBoolean STARTED = new AtomicBoolean();
+
+    /** The Nyandex settings, shared with the settings page; see {@code NyandexSettings}. */
+    private static final String PREFERENCES = "nyandex";
+    private static final String ENABLED_KEY = "fcensor_enabled";
+    private static final String BADGE_KEY = "fcensor_badge";
+
+    /** The name of the badge the patch adds to the app's track-marking enum. */
+    private static final String BADGE_NAME = "Fcensor";
+    private static final String BADGE_DRAWABLE = "nyandex_fcensor_16";
 
     private static volatile Map<String, String> replacements = Collections.emptyMap();
     private static volatile Map<String, String> titles = Collections.emptyMap();
@@ -82,7 +89,6 @@ public final class Fcensor {
     private static volatile Map<String, String> albums = Collections.emptyMap();
     static volatile Map<String, String> artists = Collections.emptyMap();
     private static volatile boolean loadedOnce;
-    private static volatile long lastAttemptAt;
     private static volatile Context context;
     private static volatile String fileInfoClassName;
     private static volatile Class<?> fileInfoClass;
@@ -90,7 +96,6 @@ public final class Fcensor {
     private static volatile Method unsafeAllocate;
     private static volatile Object availabilityOk;
     private static volatile int badgeIcon;
-    private static volatile Field dtoIdField;
     private static volatile Object gson;
     private static volatile Method gsonToJson;
     private static volatile Method gsonFromJson;
@@ -153,11 +158,6 @@ public final class Fcensor {
         return replacement != null ? replacement : current;
     }
 
-    /** The Nyandex settings, shared with the settings page; see {@code NyandexSettings}. */
-    private static final String PREFERENCES = "nyandex";
-    private static final String ENABLED_KEY = "fcensor_enabled";
-    private static final String BADGE_KEY = "fcensor_badge";
-
     private static boolean setting(String key) {
         Context app = context;
         if (app == null) {
@@ -174,17 +174,13 @@ public final class Fcensor {
         return setting(ENABLED_KEY);
     }
 
-    /** The name of the badge the patch adds to the app's track-marking enum. */
-    private static final String BADGE_NAME = "Fcensor";
-    private static final String BADGE_DRAWABLE = "nyandex_fcensor_16";
-
     /** Whether a track-marking value is the F_ckCensor badge the patch added. */
-    public static boolean isBadge(Object marking) {
+    private static boolean isBadge(Object marking) {
         return marking instanceof Enum && BADGE_NAME.equals(((Enum<?>) marking).name());
     }
 
     /** The drawable of the badge, added to the app's resources by the patch. */
-    public static int badgeIcon() {
+    private static int badgeIcon() {
         int id = badgeIcon;
         if (id != 0) {
             return id;
@@ -313,7 +309,7 @@ public final class Fcensor {
                     json.put("albums", new JSONArray().put(syntheticAlbumStub(trackId, json)));
                 }
                 if (json.has("error")) {
-                    Log.i(TAG, "Restored removed track " + trackId);
+                    Log.d(TAG, "Restored removed track " + trackId);
                 }
                 json.put("available", true);
                 json.remove("error");
@@ -474,30 +470,10 @@ public final class Fcensor {
         return album;
     }
 
-    /** The {@code id} JSON field of the DTO, found by its annotation and cached per class. */
-    @SuppressWarnings("unchecked")
+    /** The {@code id} JSON field of the DTO, by its JSON name (see {@link FcensorApi#jsonFieldOf}). */
     static String dtoId(Object dto) throws Exception {
-        Class<?> type = dto.getClass();
-        Field field = dtoIdField;
-        if (field == null || field.getDeclaringClass() != type) {
-            Class<? extends Annotation> annotationClass = (Class<? extends Annotation>) Class.forName(
-                    "com.google.gson.annotations.SerializedName");
-            Method annotationValue = annotationClass.getMethod("value");
-            field = null;
-            for (Field candidate : type.getDeclaredFields()) {
-                Annotation annotation = candidate.getAnnotation(annotationClass);
-                if (annotation != null && "id".equals(annotationValue.invoke(annotation))) {
-                    field = candidate;
-                    break;
-                }
-            }
-            if (field == null) {
-                return null;
-            }
-            field.setAccessible(true);
-            dtoIdField = field;
-        }
-        Object value = field.get(dto);
+        Field field = FcensorApi.jsonFieldOf(dto.getClass(), "id");
+        Object value = field != null ? field.get(dto) : null;
         return value != null ? String.valueOf(value) : null;
     }
 
@@ -696,38 +672,31 @@ public final class Fcensor {
         }
     }
 
+    /** Only the refresh thread calls this, one attempt at a time. */
     private static boolean refresh() {
-        synchronized (LOCK) {
-            long now = System.currentTimeMillis();
-            if (loadedOnce && now - lastAttemptAt < MIN_ATTEMPT_GAP_MS) {
-                return true;
-            }
-            lastAttemptAt = now;
-
-            String body = httpGet(LIST_URL);
-            if (body == null) {
-                return false;
-            }
-            FcensorList.Parsed parsed = FcensorList.parse(body);
-            if (parsed == null) {
-                return false;
-            }
-            if (parsed.replacements.isEmpty() && parsed.titles.isEmpty()) {
-                // An empty list instead of a non-empty one is almost certainly a format change.
-                return loadedOnce;
-            }
-
-            replacements = parsed.replacements;
-            titles = parsed.titles;
-            metadata = parsed.metadata;
-            albums = parsed.albums;
-            artists = parsed.artists;
-            loadedOnce = true;
-            writeCache(parsed);
-            Log.i(TAG, "Loaded " + parsed.replacements.size() + " tracks, "
-                    + parsed.titles.size() + " titles");
-            return true;
+        String body = httpGet(LIST_URL);
+        if (body == null) {
+            return false;
         }
+        FcensorList.Parsed parsed = FcensorList.parse(body);
+        if (parsed == null) {
+            return false;
+        }
+        if (parsed.replacements.isEmpty() && parsed.titles.isEmpty()) {
+            // An empty list instead of a non-empty one is almost certainly a format change.
+            return loadedOnce;
+        }
+
+        replacements = parsed.replacements;
+        titles = parsed.titles;
+        metadata = parsed.metadata;
+        albums = parsed.albums;
+        artists = parsed.artists;
+        loadedOnce = true;
+        writeCache(parsed);
+        Log.i(TAG, "Loaded " + parsed.replacements.size() + " tracks, "
+                + parsed.titles.size() + " titles");
+        return true;
     }
 
     static String httpGet(String address) {

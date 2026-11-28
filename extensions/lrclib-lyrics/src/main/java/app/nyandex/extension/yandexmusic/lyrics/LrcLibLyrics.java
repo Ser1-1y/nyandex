@@ -25,11 +25,14 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Called from the patched app. Lyrics come only from LRCLIB; the app's own lyrics API is not used.
@@ -209,7 +213,7 @@ public final class LrcLibLyrics {
     private static volatile long waitUntil;
     /** Until when downloaded tracks do not ask LRCLIB, after it could not be reached. */
     private static volatile long downloadBackoffUntil;
-    private static volatile boolean reconcileScheduled;
+    private static final AtomicBoolean RECONCILE_SCHEDULED = new AtomicBoolean();
     private static volatile Context context;
     private static int diskWrites;
 
@@ -226,7 +230,8 @@ public final class LrcLibLyrics {
             if (!PENDING.isEmpty() && PENDING.remove(id)) {
                 DOWNLOADER.execute(() -> fetchDownloaded(id));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable throwable) {
+            Log.w(TAG, "Cannot remember a track", throwable);
         }
     }
 
@@ -250,7 +255,8 @@ public final class LrcLibLyrics {
             } else if (!DOWNLOADED.contains(trackId) && NOT_DOWNLOADED.add(trackId)) {
                 DOWNLOADER.execute(() -> onNotDownloaded(trackId));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable throwable) {
+            Log.w(TAG, "Cannot read a cache row", throwable);
         }
     }
 
@@ -322,7 +328,7 @@ public final class LrcLibLyrics {
                 queried = true;
                 String[] lyrics = query(track, PREFETCH_FORMAT);
                 writeDisk(trackId, PREFETCH_FORMAT, lyrics);
-                Log.i(TAG, "Downloaded track " + trackId + ": " + (lyrics == null ? "no lyrics" : lyrics[0]));
+                Log.d(TAG, "Downloaded track " + trackId + ": " + (lyrics == null ? "no lyrics" : lyrics[0]));
             }
         } catch (IOException exception) {
             downloadBackoffUntil = System.currentTimeMillis() + DOWNLOAD_BACKOFF_MS;
@@ -340,8 +346,7 @@ public final class LrcLibLyrics {
      * If a download is only seen later, it is moved back to the downloads folder then.
      */
     private static void scheduleReconcile() {
-        if (reconcileScheduled) return;
-        reconcileScheduled = true;
+        if (!RECONCILE_SCHEDULED.compareAndSet(false, true)) return;
         DOWNLOADER.schedule(LrcLibLyrics::reconcile, RECONCILE_DELAY_MS, TimeUnit.MILLISECONDS);
     }
 
@@ -350,7 +355,7 @@ public final class LrcLibLyrics {
             File keep = keepDirectory();
             File cache = cacheDirectory();
             if (keep == null || cache == null || DOWNLOADED.isEmpty()) return;
-            Set<String> downloaded = new java.util.HashSet<>();
+            Set<String> downloaded = new HashSet<>();
             for (String trackId : DOWNLOADED) {
                 for (String format : DISK_FORMATS) downloaded.add(LrcLibCore.cacheFileName(trackId, format));
             }
@@ -426,7 +431,7 @@ public final class LrcLibLyrics {
     /** Whether lyrics are saved (in memory or on disk) for the track model's id. */
     private static boolean savedLyrics(Object track) {
         try {
-            java.lang.reflect.Field id = track.getClass().getDeclaredField("a");
+            Field id = track.getClass().getDeclaredField("a");
             id.setAccessible(true);
             Object trackId = id.get(track);
             if (!(trackId instanceof String)) return false;
@@ -459,8 +464,8 @@ public final class LrcLibLyrics {
             if (CACHE.containsKey(trackId + '|' + requested)) return false;
 
             Class<?> formatClass = format instanceof Enum ? ((Enum<?>) format).getDeclaringClass() : format.getClass();
-            final java.lang.reflect.Method build = owner.getMethod(RESULT_HELPER, String.class, formatClass);
-            final java.lang.reflect.Method resume = Class.forName("kotlin.coroutines.Continuation")
+            final Method build = owner.getMethod(RESULT_HELPER, String.class, formatClass);
+            final Method resume = Class.forName("kotlin.coroutines.Continuation")
                     .getMethod("resumeWith", Object.class);
             final Handler main = new Handler(Looper.getMainLooper());
             LOADER.execute(() -> {
@@ -508,7 +513,7 @@ public final class LrcLibLyrics {
             SharedPreferences preferences = preferences();
             if (preferences != null && !preferences.getBoolean(PREFETCH_KEY, true)) return;
             String[] lyrics = load(trackId, PREFETCH_FORMAT);
-            Log.i(TAG, "Prefetched track " + trackId + ": " + (lyrics == null ? "no lyrics" : lyrics[0]));
+            Log.d(TAG, "Prefetched track " + trackId + ": " + (lyrics == null ? "no lyrics" : lyrics[0]));
         } catch (IOException exception) {
             // Silent: the real request shows the toast if LRCLIB is still unreachable then.
             synchronized (PREFETCHED) {
@@ -553,7 +558,7 @@ public final class LrcLibLyrics {
                 String[] lyrics = query(track, requested);
                 CACHE.put(cacheKey, lyrics == null ? NOT_FOUND : lyrics);
                 writeDisk(trackId, requested, lyrics);
-                Log.i(TAG, lyrics == null
+                Log.d(TAG, lyrics == null
                         ? "LRCLIB has no lyrics for " + track.title
                         : "Using LRCLIB " + lyrics[0] + " lyrics for " + track.title);
                 return lyrics;
@@ -984,7 +989,7 @@ public final class LrcLibLyrics {
                 delay = LrcLibCore.retryDelayMs(attempt, 0, -1);
             }
             if (delay < 0) throw failure;
-            Log.i(TAG, "LRCLIB attempt " + attempt + " failed (" + failure + "), retrying in " + delay + " ms");
+            Log.d(TAG, "LRCLIB attempt " + attempt + " failed (" + failure + "), retrying in " + delay + " ms");
             try {
                 Thread.sleep(delay);
             } catch (InterruptedException exception) {

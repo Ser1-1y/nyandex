@@ -7,28 +7,36 @@
 
 package app.nyandex.patches.yandexmusic.misc.fcensor
 
-import app.morphe.patcher.StringComparisonType
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
-import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.resource.ResourceType
 import app.morphe.patcher.resource.resourceId
-import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableField.Companion.toMutable
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.nyandex.patches.yandexmusic.misc.settings.nyandexSettingsPatch
 import app.nyandex.patches.yandexmusic.shared.Constants.COMPATIBILITY_YANDEX_MUSIC
+import app.nyandex.patches.yandexmusic.shared.OBJECT
+import app.nyandex.patches.yandexmusic.shared.STRING
+import app.nyandex.patches.yandexmusic.util.copyMethod
+import app.nyandex.patches.yandexmusic.util.fieldReference
+import app.nyandex.patches.yandexmusic.util.findTrackModel
 import app.nyandex.patches.yandexmusic.util.hasSameSignature
 import app.nyandex.patches.yandexmusic.util.instructionsList
 import app.nyandex.patches.yandexmusic.util.methodReference
 import app.nyandex.patches.yandexmusic.util.mutableMethodOf
+import app.nyandex.patches.yandexmusic.util.parameterRegisterCount
+import app.nyandex.patches.yandexmusic.util.replaceBody
+import app.nyandex.patches.yandexmusic.util.requireField
+import app.nyandex.patches.yandexmusic.util.returnVoidIndexes
 import app.nyandex.patches.yandexmusic.util.stringValue
+import app.nyandex.patches.yandexmusic.util.thisRegister
+import app.nyandex.patches.yandexmusic.util.typeReference
+import app.nyandex.patches.yandexmusic.util.writesRegister
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -36,9 +44,6 @@ import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.reference.FieldReference
-import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
 import com.android.tools.smali.dexlib2.iface.value.StringEncodedValue
 import com.android.tools.smali.dexlib2.immutable.ImmutableField
@@ -65,15 +70,10 @@ private const val ALBUM_WITH_TRACKS = "albums/{albumId}/with-tracks"
 private const val TRACK_DTO = "Lcom/yandex/music/shared/dto/track/TrackDto;"
 
 private const val CONTEXT = "Landroid/content/Context;"
-private const val PARCELABLE = "Landroid/os/Parcelable;"
-private const val STRING = "Ljava/lang/String;"
-private const val OBJECT = "Ljava/lang/Object;"
+private const val OBJECT_ARRAY = "[Ljava/lang/Object;"
 
 /** Transports requested from the app's file-info endpoint; only its repository passes this. */
 private const val ENCRAW = "encraw"
-
-/** The start of the track model's {@code toString()}: the model is renamed between builds. */
-private const val TRACK_TO_STRING = "Track{id='"
 
 private const val TITLE_HELPER = "nyandexFcensorTitle"
 private const val BADGE_HELPER = "nyandexFcensorBadge"
@@ -145,14 +145,14 @@ val fcensorPatch = patch(
 }
 
 /**
- * The response type of the new file-info endpoint, e.g. `FileInfoDto` or `qzd`.
+ * The response type of the new file-info endpoint, its class name differs between builds (a readable `FileInfoDto` in some, an obfuscated name in others).
  *
  * Retrofit keeps it in the generic signature of the API method, which R8 does not rewrite,
  * so the patch does not depend on the DTO class name or package.
  */
 private fun findFileInfoDtoType(): String {
     val api = classDefBy(FILE_INFO_API)
-    val method = api.methods.singleOrNull { it.returnType == "Lretrofit2/Call;" }
+    val method = api.methods.singleOrNull { it.returnType == RETROFIT_CALL }
         ?: throw PatchException("FileInfoApi method was not found")
     val signature = method.annotations.firstOrNull { it.type == SIGNATURE }
         ?: throw PatchException("FileInfoApi method has no signature")
@@ -170,6 +170,9 @@ private fun hookApplication(dtoType: String) {
     val onCreate = application.methods.singleOrNull { method ->
         method.name == "onCreate" && method.parameterTypes.isEmpty() && method.returnType == "V"
     } ?: throw PatchException("YMApplication.onCreate was not found")
+    if (onCreate.implementation!!.registerCount - onCreate.parameterRegisterCount() < 2) {
+        throw PatchException("YMApplication.onCreate has fewer than 2 free registers")
+    }
 
     val dtoClassName = dtoType.removePrefix("L").removeSuffix(";").replace('/', '.')
     onCreate.addInstructions(
@@ -186,7 +189,7 @@ private fun hookApplication(dtoType: String) {
 /**
  * Replace the track title at the end of the track model constructor.
  *
- * The model is the Parcelable whose {@code toString()} starts with `Track{id='`; its fields
+ * The model is the Parcelable whose `toString()` starts with `Track{id='`; its fields
  * `a` (id) and `c` (title) have kept their names across builds, and the lyrics patch relies on
  * the same layout. The replacement runs through a static helper on the model, so the
  * constructor needs no free registers of its own.
@@ -196,9 +199,7 @@ private fun hookApplication(dtoType: String) {
  * run for it.
  */
 private fun hookTrackTitle(): String {
-    val track = classDefByStrings(TRACK_TO_STRING, StringComparisonType.EQUALS)
-        .singleOrNull { it.interfaces.contains(PARCELABLE) }
-        ?: throw PatchException("Track model was not found")
+    val track = findTrackModel()
     track.requireField("a", STRING)
     track.requireField("c", STRING)
 
@@ -234,16 +235,18 @@ private fun hookTrackTitle(): String {
             method.parameterTypes.size > 5 &&
             method.instructionsList().any { instruction ->
                 instruction.opcode == Opcode.IPUT_OBJECT &&
-                    ((instruction as? ReferenceInstruction)?.reference as? FieldReference)?.let { field ->
+                    instruction.fieldReference()?.let { field ->
                         field.definingClass == track.type && field.name == "a"
                     } == true
             }
     } ?: throw PatchException("Track model constructor was not found")
 
-    val returns = constructor.instructionsList().mapIndexedNotNull { index, instruction ->
-        index.takeIf { instruction.opcode == Opcode.RETURN_VOID }
-    }
+    val returns = constructor.returnVoidIndexes()
     if (returns.isEmpty()) throw PatchException("Track model constructor has no return")
+    // The helper call reads `this` at every return, so the constructor must not reuse its register.
+    if (constructor.writesRegister(constructor.thisRegister())) {
+        throw PatchException("Track model constructor reuses the this register")
+    }
 
     returns.asReversed().forEach { index ->
         constructor.addInstructions(
@@ -314,10 +317,7 @@ private fun hookBadge(trackType: String) {
     if (initializer.implementation!!.registerCount < 4) {
         throw PatchException("$markingType initializer has too few registers")
     }
-    val initializerReturns = initializer.instructionsList().mapIndexedNotNull { index, instruction ->
-        index.takeIf { instruction.opcode == Opcode.RETURN_VOID }
-    }
-    initializerReturns.asReversed().forEach { index ->
+    initializer.returnVoidIndexes().asReversed().forEach { index ->
         initializer.addInstructions(
             index,
             """
@@ -325,7 +325,7 @@ private fun hookBadge(trackType: String) {
                 const-string v1, "$BADGE_NAME"
                 const v2, $ordinal
                 const-string v3, "fcensor"
-                invoke-direct {v0, v1, v2, v3}, $markingType-><init>($STRING${"I"}$STRING)V
+                invoke-direct {v0, v1, v2, v3}, $markingType-><init>(${STRING}I$STRING)V
                 sput-object v0, $markingType->$BADGE_FIELD:$markingType
             """,
         )
@@ -340,17 +340,7 @@ private fun hookBadge(trackType: String) {
     } ?: throw PatchException("Track marking getter was not found")
     // R8 reuses `this` for the result inside the getter, so the getter is not patched in place:
     // its code moves to a new method, and the getter only calls the helper, which calls it.
-    val original = ImmutableMethod(
-        trackType,
-        ORIGINAL_MARKING,
-        emptyList(),
-        markingType,
-        AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
-        null,
-        null,
-        getter.implementation,
-    ).toMutable()
-    mutableTrack.methods.add(original)
+    copyMethod(mutableTrack, getter, ORIGINAL_MARKING)
     val helper = ImmutableMethod(
         trackType,
         BADGE_HELPER,
@@ -421,7 +411,8 @@ private fun hookRenderer(owner: String, method: Method, parameterIndex: Int, loa
     val parameterWidths = method.parameterTypes.map { type ->
         if (type.toString() == "J" || type.toString() == "D") 2 else 1
     }
-    val firstParameter = mutable.implementation!!.registerCount - parameterWidths.sum() - (if (isStatic) 0 else 1)
+    // The first parameter register: `this` in an instance method, the first parameter in a static one.
+    val firstParameter = mutable.implementation!!.registerCount - method.parameterRegisterCount()
     val markingRegister = firstParameter + (if (isStatic) 0 else 1) + parameterWidths.take(parameterIndex).sum()
     val instructions = mutable.instructionsList()
 
@@ -431,11 +422,14 @@ private fun hookRenderer(owner: String, method: Method, parameterIndex: Int, loa
     }
 
     if (loads.all { !writtenBefore(it) }) {
-        if (markingRegister > 15) throw PatchException("Marking register of $owner.${method.name} is too high")
-        // Labels of an inserted snippet only resolve correctly at the start of a method, so the
+        val targets = loads.associateWith { (instructions[it] as OneRegisterInstruction).registerA }
+        if (markingRegister > 15 || targets.values.any { it > 15 }) {
+            throw PatchException("Marking register of $owner.${method.name} is too high")
+        }
+        // Labels of an inserted snippet only resolve correctly at index 0, so the
         // swap is a plain call: the extension returns the badge or the original drawable.
         loads.sortedDescending().forEach { index ->
-            val target = (instructions[index] as OneRegisterInstruction).registerA
+            val target = targets.getValue(index)
             mutable.addInstructions(
                 index + 1,
                 """
@@ -447,13 +441,13 @@ private fun hookRenderer(owner: String, method: Method, parameterIndex: Int, loa
         return
     }
 
-    if (isStatic || method.returnType != "V" || firstParameter < 1 || markingRegister > 15 || firstParameter > 16) {
+    if (isStatic || method.returnType != "V" || firstParameter < 1 || markingRegister > 15 || firstParameter > 15) {
         throw PatchException("Cannot hook marking renderer $owner.${method.name}")
     }
     mutable.addInstructions(
         0,
         """
-            invoke-static {p0, p${parameterIndex + 1}}, $FCENSOR_EXTENSION->markingView($OBJECT$OBJECT)Z
+            invoke-static {p0, p${markingRegister - firstParameter}}, $FCENSOR_EXTENSION->markingView($OBJECT$OBJECT)Z
             move-result v0
             if-eqz v0, :original
             return-void
@@ -495,7 +489,7 @@ private fun hookAlbums() {
             if (AccessFlags.STATIC.isSet(method.accessFlags) || method.implementation == null) return@forEach
             if (method.parameterTypes.firstOrNull()?.toString() != STRING) return@forEach
             val callsApi = method.instructionsList().any { instruction ->
-                instruction.methodReference()?.let { it.definingClass == ALBUM_API && it.returnType == "Lretrofit2/Call;" } == true
+                instruction.methodReference()?.let { it.definingClass == ALBUM_API && it.returnType == RETROFIT_CALL } == true
             }
             if (callsApi) repositories += classDef to method
         }
@@ -513,10 +507,7 @@ private fun hookAlbums() {
         }.map { it.definingClass }.distinct().singleOrNull() ?: return@forEach
 
         val mutable = mutableMethodOf(owner.type, method)
-        val parameterRegisters = method.parameterTypes.sumOf { type ->
-            if (type.toString() == "J" || type.toString() == "D") 2 else 1
-        } + 1
-        if (mutable.implementation!!.registerCount - parameterRegisters < 2) {
+        if (mutable.implementation!!.registerCount - method.parameterRegisterCount() < 2) {
             throw PatchException("Album repository ${owner.type}.${method.name} has no free registers")
         }
         mutable.addInstructions(
@@ -546,31 +537,6 @@ private fun hookAlbums() {
 }
 
 /**
- * Replace [method] of [owner] with a method of the same signature and a new body.
- *
- * Clearing the old instructions would keep its try blocks and register count; a fresh
- * implementation has only the new code and [locals] registers before the parameters.
- */
-private fun replaceBody(owner: MutableClass, method: MutableMethod, locals: Int, smali: String) {
-    val parameterRegisters = method.parameterTypes.sumOf { type ->
-        if (type.toString() == "J" || type.toString() == "D") 2 else 1
-    } + (if (AccessFlags.STATIC.isSet(method.accessFlags)) 0 else 1)
-    val replacement = ImmutableMethod(
-        method.definingClass,
-        method.name,
-        method.parameters.map { ImmutableMethodParameter(it.type, it.annotations, it.name) },
-        method.returnType,
-        method.accessFlags,
-        method.annotations,
-        method.hiddenApiRestrictions,
-        MutableMethodImplementation(locals + parameterRegisters),
-    ).toMutable()
-    replacement.addInstructions(0, smali)
-    owner.methods.remove(method)
-    owner.methods.add(replacement)
-}
-
-/**
  * Let the extension add the list's releases to API responses, like the desktop addon's
  * response hook: removed tracks and the list's albums on their artists' pages.
  *
@@ -585,14 +551,16 @@ private fun hookResponses() {
     val calls = mutableListOf<ClassDef>()
     classDefForEach { classDef ->
         if (RETROFIT_CALL in classDef.interfaces &&
-            classDef.fields.any { it.type == "[Ljava/lang/Object;" && !AccessFlags.STATIC.isSet(it.accessFlags) }
+            classDef.fields.any { it.type == OBJECT_ARRAY && !AccessFlags.STATIC.isSet(it.accessFlags) }
         ) {
             calls += classDef
         }
     }
     val call = calls.singleOrNull()
         ?: throw PatchException("Retrofit call class was not found (${calls.size} candidates)")
-    val argumentsField = call.fields.first { it.type == "[Ljava/lang/Object;" && !AccessFlags.STATIC.isSet(it.accessFlags) }
+    val argumentFields = call.fields.filter { it.type == OBJECT_ARRAY && !AccessFlags.STATIC.isSet(it.accessFlags) }
+    val argumentsField = argumentFields.singleOrNull()
+        ?: throw PatchException("Retrofit call class has ${argumentFields.size} Object[] fields instead of one")
     // The request builder reads the arguments and returns the raw HTTP call, kept in a field too.
     val fieldTypes = call.fields.filter { !AccessFlags.STATIC.isSet(it.accessFlags) }.map { it.type }.toSet()
     val mutableCall = mutableClassDefBy(call.type)
@@ -602,8 +570,7 @@ private fun hookResponses() {
             !AccessFlags.STATIC.isSet(candidate.accessFlags) &&
             candidate.instructionsList().any { instruction ->
                 instruction.opcode == Opcode.IGET_OBJECT &&
-                    ((instruction as ReferenceInstruction).reference as FieldReference).name == argumentsField.name &&
-                    ((instruction as ReferenceInstruction).reference as FieldReference).type == argumentsField.type
+                    instruction.fieldReference()?.let { it.name == argumentsField.name && it.type == argumentsField.type } == true
             }
     }
     val builder = builders.singleOrNull()
@@ -617,20 +584,10 @@ private fun hookResponses() {
     }
     val parser = parsers.singleOrNull()
         ?: throw PatchException("Retrofit response parser was not found (${parsers.size} candidates)")
+    if (AccessFlags.STATIC.isSet(parser.accessFlags)) throw PatchException("Retrofit response parser is static")
     val parameterType = parser.parameterTypes[0].toString()
     val mutableParser = mutableCall.methods.single { it.hasSameSignature(parser) }
-    mutableCall.methods.add(
-        ImmutableMethod(
-            call.type,
-            PARSE_RESPONSE,
-            listOf(ImmutableMethodParameter(parameterType, null, null)),
-            RETROFIT_RESPONSE,
-            AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
-            null,
-            null,
-            mutableParser.implementation,
-        ).toMutable(),
-    )
+    copyMethod(mutableCall, mutableParser, PARSE_RESPONSE)
     replaceBody(
         mutableCall,
         mutableParser,
@@ -654,20 +611,10 @@ private fun hookResponses() {
     }
     val (adapter, adapt) = adapters.singleOrNull()
         ?: throw PatchException("Backend response adapter was not found (${adapters.size} candidates)")
+    if (AccessFlags.STATIC.isSet(adapt.accessFlags)) throw PatchException("Backend response adapter method is static")
     val mutableAdapter = mutableClassDefBy(adapter.type)
     val original = mutableAdapter.methods.single { it.hasSameSignature(adapt) }
-    mutableAdapter.methods.add(
-        ImmutableMethod(
-            adapter.type,
-            ADAPT_RESPONSE,
-            listOf(ImmutableMethodParameter(RETROFIT_RESPONSE, null, null)),
-            RETROFIT_RESPONSE,
-            AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
-            null,
-            null,
-            original.implementation,
-        ).toMutable(),
-    )
+    copyMethod(mutableAdapter, original, ADAPT_RESPONSE)
     replaceBody(
         mutableAdapter,
         original,
@@ -739,7 +686,7 @@ private fun hookFileInfo(dtoType: String) {
             val instructions = method.instructionsList()
             if (instructions.none { it.stringValue() == ENCRAW }) return@forEach
             val hasFileInfoApi = instructions.any { instruction ->
-                ((instruction as? ReferenceInstruction)?.reference as? TypeReference)?.type == FILE_INFO_API
+                instruction.typeReference() == FILE_INFO_API
             }
             if (hasFileInfoApi) candidates += classDef to method
         }
@@ -766,7 +713,7 @@ private fun hookFileInfo(dtoType: String) {
         throw PatchException("Unexpected download-info type $downloadInfoType")
     }
 
-    // The success wrapper of the repository result, e.g. `new le7(ujd)`.
+    // The success wrapper of the repository result: `new Wrapper(downloadInfo)`.
     val wrapperType = method.instructionsList()
         .mapNotNull { it.methodReference() }
         .filter { reference ->
@@ -778,17 +725,14 @@ private fun hookFileInfo(dtoType: String) {
         .singleOrNull()
         ?: throw PatchException("File-info result wrapper was not found")
 
-    // The repository takes a one-field track id wrapper, e.g. `kvv`.
+    // The repository takes a one-field track id wrapper.
     val trackIdType = method.parameterTypes.first().toString()
     val trackIdField = classDefBy(trackIdType).fields.singleOrNull { field ->
         !AccessFlags.STATIC.isSet(field.accessFlags) && field.type == STRING
     } ?: throw PatchException("Track id field of $trackIdType was not found")
 
     val mutable = mutableMethodOf(owner.type, method)
-    val parameterRegisters = method.parameterTypes.sumOf { type ->
-        if (type.toString() == "J" || type.toString() == "D") 2 else 1
-    } + 1 // this
-    val locals = mutable.implementation!!.registerCount - parameterRegisters
+    val locals = mutable.implementation!!.registerCount - method.parameterRegisterCount()
     if (locals < 3) {
         throw PatchException("File-info repository method has only $locals free registers")
     }
@@ -815,13 +759,8 @@ private fun hookFileInfo(dtoType: String) {
             invoke-direct {v2, v1}, $wrapperType-><init>($OBJECT)V
             return-object v2
             :original
+            nop
         """,
     )
     logger.info("Hooked file-info repository ${owner.type}.${method.name}, wrapper $wrapperType")
-}
-
-private fun ClassDef.requireField(name: String, type: String) {
-    if (fields.none { it.name == name && it.type == type }) {
-        throw PatchException("$this has no field $name:$type")
-    }
 }
