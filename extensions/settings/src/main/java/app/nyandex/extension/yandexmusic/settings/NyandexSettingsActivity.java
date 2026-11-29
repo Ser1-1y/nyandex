@@ -15,6 +15,7 @@ import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -27,6 +28,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -125,6 +127,7 @@ public final class NyandexSettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        addBrandHeader();
 
         boolean anySection = false;
         if (NyandexSettings.lyricsClass() != null) {
@@ -152,6 +155,57 @@ public final class NyandexSettingsActivity extends Activity {
             addParagraph(NyandexSettings.text(
                     "No patch with settings is applied.",
                     "Не применён ни один патч с настройками."));
+        }
+    }
+
+    /**
+     * The top of the page: the «(N)yandex ✳ Музыка» wordmark when the branding patch replaced the
+     * app's, and the Nyandex version under it.
+     */
+    private void addBrandHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        header.setPadding(0, dp(8), 0, dp(8));
+
+        Drawable logo = brandedLogo();
+        if (logo != null) {
+            ImageView image = new ImageView(this);
+            image.setImageDrawable(logo);
+            image.setAdjustViewBounds(true);
+            image.setColorFilter(palette.primary, PorterDuff.Mode.SRC_IN);
+            image.setContentDescription("Nyandex");
+            header.addView(image, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        }
+
+        String version = NyandexSettings.version();
+        if (version != null) {
+            TextView text = new TextView(this);
+            text.setText("Nyandex " + version);
+            text.setTextColor(palette.secondary);
+            text.setTypeface(fonts.regular);
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            text.setGravity(Gravity.CENTER_HORIZONTAL);
+            header.addView(text, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (header.getChildCount() > 0) content.addView(header, matchWrap());
+    }
+
+    /** The app's wordmark, if the branding patch made it «Nyandex»: otherwise none. */
+    private Drawable brandedLogo() {
+        try {
+            Resources resources = getResources();
+            String pkg = getPackageName();
+            int name = resources.getIdentifier("service_yandex_music", "string", pkg);
+            if (name == 0 || !resources.getString(name).startsWith("Nyandex")) return null;
+            int id = resources.getIdentifier(
+                    NyandexSettings.isRussian() ? "ic_yandex_music_logo_ru" : "ic_yandex_music_logo_en",
+                    "drawable", pkg);
+            return id == 0 ? null : resources.getDrawable(id, getTheme());
+        } catch (Throwable throwable) {
+            return null;
         }
     }
 

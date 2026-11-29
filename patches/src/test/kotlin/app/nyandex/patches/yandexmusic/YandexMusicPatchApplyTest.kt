@@ -22,6 +22,7 @@ import app.nyandex.patches.yandexmusic.misc.promo.hidePromoPatch
 import app.nyandex.patches.yandexmusic.misc.settings.BOTTOM_TABS_HOOK
 import app.nyandex.patches.yandexmusic.misc.settings.hideBottomBarTabsPatch
 import app.nyandex.patches.yandexmusic.misc.settings.nyandexSettingsPatch
+import app.nyandex.patches.yandexmusic.misc.branding.nyandexBrandingPatch
 import app.nyandex.patches.yandexmusic.misc.theme.monetThemePatch
 import app.nyandex.patches.yandexmusic.misc.network.blockPlusEventsPatch
 import app.nyandex.patches.yandexmusic.misc.network.SHARE_LINKS_EXTENSION as SHARE_LINKS
@@ -201,6 +202,7 @@ class YandexMusicPatchApplyTest {
                 nyandexSettingsPatch,
                 hideBottomBarTabsPatch,
                 monetThemePatch,
+                nyandexBrandingPatch,
                 cleanShareLinksPatch,
                 hapticFeedbackPatch,
                 hidePromoPatch,

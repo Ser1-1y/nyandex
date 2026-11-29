@@ -251,6 +251,11 @@ public final class NyandexSettings {
         if (preferences != null) preferences.edit().putBoolean(LYRICS_PREFETCH_KEY, enabled).apply();
     }
 
+    /** The Nyandex bundle version; the settings patch makes this return it. */
+    public static String version() {
+        return null;
+    }
+
     static boolean isRussian() {
         return "ru".equals(Locale.getDefault().getLanguage());
     }

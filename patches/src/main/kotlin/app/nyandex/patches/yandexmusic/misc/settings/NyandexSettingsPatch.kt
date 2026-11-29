@@ -12,7 +12,9 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
@@ -83,7 +85,55 @@ val nyandexSettingsPatch = patch(
         }
 
         addSettingsRow()
+        addVersion()
     }
+}
+
+/**
+ * The bundle's version, from the `Version` attribute of its manifest (`Name: Nyandex`), which
+ * the build writes into the .mpp.
+ */
+private fun nyandexVersion(): String? {
+    val manifests = object {}.javaClass.classLoader?.getResources("META-INF/MANIFEST.MF") ?: return null
+    for (url in manifests) {
+        val attributes = url.openStream().use { java.util.jar.Manifest(it).mainAttributes }
+        if (attributes.getValue("Name") == "Nyandex") return attributes.getValue("Version")
+    }
+    return null
+}
+
+private val ABOUT_VERSION_STRINGS = setOf("about_version", "about_app_description")
+private val ABOUT_STRING = Regex("""(<string name="([^"]+)"[^>]*>)(.*?)(</string>)""", RegexOption.DOT_MATCHES_ALL)
+private val FIRST_ARGUMENT = Regex("""%(1\$)?s""")
+
+/**
+ * The settings page shows the bundle version under its title (`NyandexSettings.version()`), and
+ * the app's About screen adds it after its own version: «Версия 2026.11.1 (Nyandex 1.13.0)».
+ */
+private fun addVersion() {
+    val version = nyandexVersion()
+    if (version == null) {
+        logger.warning("The bundle version is unknown")
+        return
+    }
+    mutableClassDefBy(NYANDEX_SETTINGS_CLASS).methods
+        .single { it.name == "version" }
+        .addInstructions(0, "const-string/jumbo v0, \"$version\"\nreturn-object v0")
+
+    var changed = 0
+    listDecodableFiles("res/values*/strings.xml").forEach { path ->
+        val file = resourceFile(path)
+        val text = file.readText()
+        val updated = ABOUT_STRING.replace(text) { match ->
+            val (open, name, value, close) = match.destructured
+            if (name !in ABOUT_VERSION_STRINGS) return@replace match.value
+            val argument = FIRST_ARGUMENT.find(value) ?: return@replace match.value
+            changed++
+            open + value.replaceRange(argument.range.last + 1, argument.range.last + 1, " (Nyandex $version)") + close
+        }
+        if (updated != text) file.writeText(updated)
+    }
+    logger.info("Nyandex $version: settings page and $changed About string(s)")
 }
 
 /** The app's settings composables the Nyandex row is drawn with. */
