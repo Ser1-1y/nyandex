@@ -1,3 +1,10 @@
+## [1.13.0](https://github.com/Ser1-1y/nyandex/compare/v1.12.0...v1.13.0) (2026-11-29)
+
+### ✨ New Features
+
+* Nyandex branding, version in settings and About ([3b4c5de](https://github.com/Ser1-1y/nyandex/commit/3b4c5de40e9ed9ebdb459801d3645e8c391a7339))
+* Yandex Keyboard patches ([5b1b628](https://github.com/Ser1-1y/nyandex/commit/5b1b628638bc695a271345aa366801cc6a7715e4))
+
 ## [1.12.0](https://github.com/Ser1-1y/nyandex/compare/v1.11.0...v1.12.0) (2026-11-28)
 
 ### ✨ New Features
