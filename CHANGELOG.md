@@ -1,3 +1,9 @@
+## [1.14.0-dev.2](https://github.com/Ser1-1y/nyandex/compare/v1.14.0-dev.1...v1.14.0-dev.2) (2026-12-12)
+
+### ✨ New Features
+
+* bottom bar tab with every removed and changed song ([5130527](https://github.com/Ser1-1y/nyandex/commit/513052746c8e8bc1a236d38abecbdd16b860ca4e))
+
 ## [1.14.0-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.13.1...v1.14.0-dev.1) (2026-12-12)
 
 ### ✨ New Features
