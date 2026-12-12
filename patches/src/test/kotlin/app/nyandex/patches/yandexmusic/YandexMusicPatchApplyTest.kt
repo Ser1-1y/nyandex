@@ -533,21 +533,14 @@ class YandexMusicPatchApplyTest {
             .filter { (_, method) -> calls(method).any { it.isCall(owner, name) } }
 
         // Compose's click elements pass their callbacks through the extension in the constructor.
-        val click = callers(HAPTICS_HOOK, "wrapClick").map { it.first.type to it.second.name }
-        assertEquals(
-            listOf(
-                "Landroidx/compose/foundation/ClickableElement;" to "<init>",
-                "Landroidx/compose/foundation/CombinedClickableElement;" to "<init>",
-            ),
-            click.sortedBy { it.first },
-            "Unexpected callers of wrapClick",
-        )
-        val longClick = callers(HAPTICS_HOOK, "wrapLongClick")
-        assertEquals(
-            listOf("Landroidx/compose/foundation/CombinedClickableElement;"),
-            longClick.map { it.first.type },
-            "Unexpected callers of wrapLongClick",
-        )
+        // 2026.12.1 renames them, so they are told apart by their number of callbacks.
+        fun callbacks(method: com.android.tools.smali.dexlib2.iface.Method) =
+            method.parameterTypes.count { it.toString() == "Lkotlin/jvm/functions/Function0;" }
+        val click = callers(HAPTICS_HOOK, "wrapClick").map { it.second }
+        assertTrue(click.all { it.name == "<init>" }, "wrapClick is called outside a constructor")
+        assertEquals(listOf(1, 3), click.map(::callbacks).sorted(), "Unexpected callers of wrapClick")
+        val longClick = callers(HAPTICS_HOOK, "wrapLongClick").map { it.second }
+        assertEquals(listOf(3), longClick.map(::callbacks), "Unexpected callers of wrapLongClick")
         val refresh = callers(HAPTICS_HOOK, "onSpinner")
         assertEquals(
             listOf("Landroidx/swiperefreshlayout/widget/SwipeRefreshLayout;"),

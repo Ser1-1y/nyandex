@@ -41,7 +41,7 @@ Add to Morphe Manager as a patch source:
 
 | App | Versions |
 |---|---|
-| Yandex Music (`ru.yandex.music`) | `2026.11.1 #171gpr`, `2026.11.2 #172.1gpr` |
+| Yandex Music (`ru.yandex.music`) | `2026.11.1 #171gpr`, `2026.11.2 #172.1gpr`, `2026.12.1 #176gpr` |
 | Yandex Keyboard (`ru.yandex.androidkeyboard`) | `132.6` |
 
 Only those versions are tested on.
