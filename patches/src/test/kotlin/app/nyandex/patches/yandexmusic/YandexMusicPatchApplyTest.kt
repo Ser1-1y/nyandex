@@ -13,6 +13,10 @@ import app.nyandex.patches.yandexmusic.misc.account.isolatePassportAccountPatch
 import app.nyandex.patches.yandexmusic.misc.billing.disablePlayBillingPatch
 import app.nyandex.patches.yandexmusic.misc.entitlement.unlockYandexPlusPatch
 import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_EXTENSION
+import app.nyandex.patches.yandexmusic.misc.fcensor.ADD_TAB
+import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_TAB
+import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_AVAILABLE
+import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_LISTENER
 import app.nyandex.patches.yandexmusic.misc.fcensor.fcensorPatch
 import app.nyandex.patches.yandexmusic.misc.haptics.HAPTICS_HOOK
 import app.nyandex.patches.yandexmusic.misc.haptics.hapticFeedbackPatch
@@ -281,6 +285,7 @@ class YandexMusicPatchApplyTest {
         verifyShareLinks(dexFiles)
         verifySettingsAndTabs(dexFiles, output)
         verifyHaptics(dexFiles)
+        verifyFcensorTab(dexFiles)
         verifyHidePromo(dexFiles)
         verifyMonetTheme(output)
         verifyWaveButtonColors(dexFiles)
@@ -521,6 +526,28 @@ class YandexMusicPatchApplyTest {
             registry.methods.any { method -> method.parameterTypes.map { it.toString() } == listOf("[Ljava/lang/String;", "Lkotlin/jvm/functions/Function0;") },
             "The hooked class is not the block registry",
         )
+    }
+
+    private fun verifyFcensorTab(dexFiles: List<DexFile>) {
+        val classes = dexFiles.flatMap { it.classes }
+        assertTrue(classes.any { it.type == FCENSOR_TAB }, "F_ckCensor tab extension was not merged")
+        val tab = classes.single { classDef -> classDef.methods.any { it.name == ADD_TAB } }.type
+
+        fun callers(name: String) = classes.flatMap { it.methods }.filter { method ->
+            calls(method).any { it.isCall(tab, name) }
+        }
+        val collect = callers(ADD_TAB).single()
+        // Added after the hidden tabs are removed, so one of the app's own tabs always stays.
+        val order = calls(collect).mapNotNull { call ->
+            when {
+                call.isCall(tab, ADD_TAB) -> "add"
+                call.isCall(BOTTOM_TABS_HOOK, "filterTabs") -> "filter"
+                else -> null
+            }
+        }
+        assertEquals(listOf("filter", "add"), order, "Tab hooks are missing or in the wrong order")
+        assertEquals("<init>", callers(TAB_AVAILABLE).single().name)
+        assertEquals(collect.definingClass, callers(TAB_LISTENER).single().definingClass)
     }
 
     private fun verifyHaptics(dexFiles: List<DexFile>) {
