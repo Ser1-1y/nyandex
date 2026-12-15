@@ -64,7 +64,7 @@ Only those versions are tested on.
 ## Notes
 
 - **Custom Lyrics** come from [LRCLIB](https://lrclib.net), a free community database.
-- **F_ckCensor** replaces the audio and titles of censored tracks and restores removed ones from the [F_ckCensor](https://github.com/S4YN3X/F_ckCensor) list; replaced tracks are marked with an octagon.
+- **F_ckCensor** replaces the audio and titles of censored tracks and restores removed ones from the [F_ckCensor](https://github.com/S4YN3X/F_ckCensor) list; replaced tracks are marked with an octagon, or with the Nyandex logo if the branding patch is applied.
 - **Censorship tab**: a bottom bar button with every song from that list. Switch it on in Settings -> Nyandex settings -> Bottom bar; it also needs the hide tabs patch.
 - **Clean share links** removes `utm_*` and `ref_id` from shared and copied links.
 - **Monet** theme for Android 12+.

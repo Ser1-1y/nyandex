@@ -9,11 +9,13 @@ package app.nyandex.patches.yandexmusic
 
 import app.morphe.patcher.Patcher
 import app.morphe.patcher.PatcherConfig
+import app.morphe.patcher.patch.Patch
 import app.nyandex.patches.yandexmusic.misc.account.isolatePassportAccountPatch
 import app.nyandex.patches.yandexmusic.misc.billing.disablePlayBillingPatch
 import app.nyandex.patches.yandexmusic.misc.entitlement.unlockYandexPlusPatch
 import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_EXTENSION
 import app.nyandex.patches.yandexmusic.misc.fcensor.ADD_TAB
+import app.nyandex.patches.yandexmusic.misc.fcensor.BADGE_DRAWABLE
 import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_TAB
 import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_AVAILABLE
 import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_FOUND
@@ -194,6 +196,9 @@ private fun isMusicSessionClass(classDef: ClassDef): Boolean =
                 method.parameterTypes[7] == "Z" &&
                 method.parameterTypes[8] == "Ljava/util/List;"
         }
+
+/** The path of a vector drawable, in its source or in an aapt2 dump. */
+private val PATH_DATA = Regex("""pathData(?:\(0x[0-9a-f]+\))?="([^"]+)"""")
 
 class YandexMusicPatchApplyTest {
     @Test
@@ -601,6 +606,45 @@ class YandexMusicPatchApplyTest {
             callers(BOTTOM_TABS_HOOK, "filterTabs").single().first.type,
             "The touch override and the tab filter are in different classes",
         )
+    }
+
+    @Test
+    fun `F_ckCensor tracks are marked with an octagon or with the logo`() {
+        val apkPath = System.getenv("YM_APK")
+        assumeTrue(apkPath != null, "Set YM_APK to a stock Yandex Music base.apk to run this test")
+        val apk = File(apkPath!!)
+
+        val octagon = badgePath(apk, "octagon", setOf(fcensorPatch))
+        val logo = badgePath(apk, "both", setOf(fcensorPatch, nyandexBrandingPatch))
+        val none = badgePath(apk, "branding", setOf(nyandexBrandingPatch))
+
+        val asset = javaClass.getResource("/yandexmusic/branding/res/drawable/$BADGE_DRAWABLE.xml")!!.readText()
+        assertTrue(octagon != null && octagon.startsWith("M5.17,1.16L"), "Without branding the mark is not the octagon: $octagon")
+        assertEquals(PATH_DATA.find(asset)!!.groupValues[1], logo, "With branding the mark is not the logo")
+        assertEquals(null, none, "Branding alone must not add the mark")
+    }
+
+    /** The path of the F_ckCensor mark after applying [patches], or null if the APK has no such drawable. */
+    private fun badgePath(apk: File, name: String, patches: Set<Patch>): String? {
+        val directory = File(System.getProperty("java.io.tmpdir"), "ym-badge-$name")
+        directory.deleteRecursively()
+        val output = File(System.getProperty("java.io.tmpdir"), "ym-badge-$name.apk")
+        try {
+            Patcher(PatcherConfig(apkFile = apk, temporaryFilesPath = directory, validate = true)).use { patcher ->
+                patcher += patches
+                runBlocking { patcher().toList() }.forEach { result ->
+                    result.exception?.let { throw AssertionError("${result.patch.name} failed ($name)", it) }
+                }
+                patcher.writeApk(output)
+            }
+            val file = Regex("""drawable/$BADGE_DRAWABLE\s*\r?\n\s+\(\) \(file\) (\S+)""")
+                .find(aapt2("dump", "resources", output.absolutePath))?.groupValues?.get(1) ?: return null
+            val tree = aapt2("dump", "xmltree", "--file", file, output.absolutePath)
+            return PATH_DATA.findAll(tree).map { it.groupValues[1] }.single()
+        } finally {
+            output.delete()
+            directory.deleteRecursively()
+        }
     }
 
     private fun verifyMonetTheme(apk: File) {
