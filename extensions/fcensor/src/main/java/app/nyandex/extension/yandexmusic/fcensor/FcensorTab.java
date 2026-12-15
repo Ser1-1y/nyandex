@@ -16,8 +16,11 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.widget.Toast;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -123,6 +126,45 @@ public final class FcensorTab {
                 LOADING.set(false);
             }
         }, "nyandex-fcensor-tab").start();
+    }
+
+    /** The tab's tracks that match a query, for {@link #query} to tell from the app's own list. */
+    private static final class Found extends ArrayList<Object> {
+    }
+
+    private static volatile Field trackId;
+
+    /**
+     * Called by the app's search inside an album, off the main thread, before it goes through the
+     * album's tracks. For the tab's album these are only the tracks where every word of the query
+     * is in the title, the artists or the album title. Any other album, and any error, keeps the
+     * given tracks, and with them the app's own search.
+     */
+    public static Iterable<?> found(String albumId, String query, Iterable<?> tracks) {
+        if (tracks == null || !String.valueOf(FcensorCatalog.ALBUM_ID).equals(albumId)) return tracks;
+        try {
+            String text = FcensorSearch.normalize(query);
+            Map<String, String> texts = FcensorCatalog.searchTexts();
+            if (text.isEmpty()) return tracks;
+            Found found = new Found();
+            for (Object track : tracks) {
+                Field id = trackId;
+                // The patch checks that the track model keeps its id in this field.
+                if (id == null) trackId = id = track.getClass().getField("a");
+                String known = texts.get((String) id.get(track));
+                if (known == null) return tracks;
+                if (FcensorSearch.matches(known, text)) found.add(track);
+            }
+            return found;
+        } catch (Throwable t) {
+            Log.w(Fcensor.TAG, "Cannot search the tab", t);
+            return tracks;
+        }
+    }
+
+    /** The query the app compares with each track: {@link #found} has compared its tracks already. */
+    public static String query(Iterable<?> tracks, String query) {
+        return tracks instanceof Found ? "" : query;
     }
 
     private static void show(Context context) {

@@ -140,6 +140,7 @@ val fcensorPatch = patch(
         hookTrackDto(trackType)
         hookBadge(trackType)
         hookAlbums()
+        hookTabSearch(trackType)
         hookResponses()
         hookFileInfo(dtoType)
     }

@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -56,7 +57,12 @@ final class FcensorCatalog {
 
     /** Track id to the catalog's details, cut down to the fields the album needs. */
     private static final Map<String, JSONObject> DETAILS = new ConcurrentHashMap<>();
+    /** Guards only the cache file's first read: a search must not wait for {@link #load()}. */
+    private static final Object CACHE_LOCK = new Object();
     private static boolean cacheRead;
+    private static volatile int revision;
+    /** The last built album's track ids to their normalized title, version, artists and album title. */
+    private static volatile Map<String, String> searchTexts = Collections.emptyMap();
     private static long fetchedAt;
 
     /** Track DTOs of the built album: their data is complete, so the track hook skips them. */
@@ -66,9 +72,29 @@ final class FcensorCatalog {
     }
 
     /** Whether the album can be shown without asking the catalog first. */
-    static synchronized boolean ready() {
+    static boolean ready() {
         readCache();
         return !DETAILS.isEmpty();
+    }
+
+    /** Changes whenever the details do. */
+    static int revision() {
+        return revision;
+    }
+
+    /** The saved details of a track, or null; {@code removed} is whether the catalog plays it. */
+    static JSONObject details(String id) {
+        return DETAILS.get(id);
+    }
+
+    /** The API's track object made from the saved details and the list, or null without a title. */
+    static JSONObject track(String id) throws Exception {
+        Entry entry = entry(id);
+        return entry != null ? entry.track : null;
+    }
+
+    static Map<String, String> searchTexts() {
+        return searchTexts;
     }
 
     /**
@@ -107,7 +133,10 @@ final class FcensorCatalog {
             }
         }
         if (complete && stale) fetchedAt = System.currentTimeMillis();
-        if (changed) writeCache();
+        if (changed) {
+            revision++;
+            writeCache();
+        }
         return !DETAILS.isEmpty();
     }
 
@@ -184,9 +213,7 @@ final class FcensorCatalog {
 
     /** The album in the API's album shape, or null when no track has a title yet. */
     static JSONObject album() throws Exception {
-        synchronized (FcensorCatalog.class) {
-            readCache();
-        }
+        readCache();
         List<Entry> entries = new ArrayList<>();
         for (String id : Fcensor.replacedTracks()) {
             Entry entry = entry(id);
@@ -205,6 +232,7 @@ final class FcensorCatalog {
         JSONArray volume = null;
         boolean volumeRemoved = false;
         int removedCount = 0;
+        Map<String, String> texts = new HashMap<>();
         for (Entry entry : entries) {
             if (volume == null || volumeRemoved != entry.removed) {
                 volume = new JSONArray();
@@ -217,7 +245,9 @@ final class FcensorCatalog {
             JSONArray albums = entry.track.getJSONArray("albums");
             albums.getJSONObject(0).put("trackPosition", position);
             volume.put(entry.track);
+            texts.put(entry.track.getString("id"), searchText(entry.track));
         }
+        searchTexts = texts;
 
         JSONObject album = new JSONObject();
         album.put("id", String.valueOf(ALBUM_ID));
@@ -238,6 +268,20 @@ final class FcensorCatalog {
         }
         album.put("volumes", volumes);
         return album;
+    }
+
+    private static String searchText(JSONObject track) {
+        StringBuilder text = new StringBuilder(track.optString("title"))
+                .append(' ').append(track.optString("version"));
+        JSONArray artists = track.optJSONArray("artists");
+        for (int i = 0; artists != null && i < artists.length(); i++) {
+            JSONObject artist = artists.optJSONObject(i);
+            if (artist != null) text.append(' ').append(artist.optString("name"));
+        }
+        JSONArray albums = track.optJSONArray("albums");
+        JSONObject album = albums != null ? albums.optJSONObject(0) : null;
+        if (album != null) text.append(' ').append(album.optString("title"));
+        return FcensorSearch.normalize(text.toString());
     }
 
     /** A complete API track: the catalog's details with the list's own data on top. */
@@ -292,20 +336,24 @@ final class FcensorCatalog {
 
     private static void readCache() {
         Context app = Fcensor.context();
-        if (cacheRead || app == null) return;
-        cacheRead = true;
-        File file = new File(app.getFilesDir(), CACHE_FILE);
-        if (!file.isFile()) return;
-        try (InputStream input = new BufferedInputStream(new FileInputStream(file))) {
-            JSONObject root = new JSONObject(Fcensor.readAll(input));
-            JSONObject tracks = root.getJSONObject("tracks");
-            for (Iterator<String> it = tracks.keys(); it.hasNext(); ) {
-                String id = it.next();
-                DETAILS.put(id, tracks.getJSONObject(id));
+        if (app == null) return;
+        synchronized (CACHE_LOCK) {
+            if (cacheRead) return;
+            cacheRead = true;
+            File file = new File(app.getFilesDir(), CACHE_FILE);
+            if (!file.isFile()) return;
+            try (InputStream input = new BufferedInputStream(new FileInputStream(file))) {
+                JSONObject root = new JSONObject(Fcensor.readAll(input));
+                JSONObject tracks = root.getJSONObject("tracks");
+                for (Iterator<String> it = tracks.keys(); it.hasNext(); ) {
+                    String id = it.next();
+                    DETAILS.put(id, tracks.getJSONObject(id));
+                }
+                fetchedAt = root.optLong("fetchedAt");
+                revision++;
+            } catch (Throwable t) {
+                Log.w(Fcensor.TAG, "Cannot read the track details cache", t);
             }
-            fetchedAt = root.optLong("fetchedAt");
-        } catch (Throwable t) {
-            Log.w(Fcensor.TAG, "Cannot read the track details cache", t);
         }
     }
 

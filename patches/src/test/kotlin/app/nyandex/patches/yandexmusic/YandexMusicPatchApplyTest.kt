@@ -16,7 +16,9 @@ import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_EXTENSION
 import app.nyandex.patches.yandexmusic.misc.fcensor.ADD_TAB
 import app.nyandex.patches.yandexmusic.misc.fcensor.FCENSOR_TAB
 import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_AVAILABLE
+import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_FOUND
 import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_LISTENER
+import app.nyandex.patches.yandexmusic.misc.fcensor.TAB_QUERY
 import app.nyandex.patches.yandexmusic.misc.fcensor.fcensorPatch
 import app.nyandex.patches.yandexmusic.misc.haptics.HAPTICS_HOOK
 import app.nyandex.patches.yandexmusic.misc.haptics.hapticFeedbackPatch
@@ -548,6 +550,17 @@ class YandexMusicPatchApplyTest {
         assertEquals(listOf("filter", "add"), order, "Tab hooks are missing or in the wrong order")
         assertEquals("<init>", callers(TAB_AVAILABLE).single().name)
         assertEquals(collect.definingClass, callers(TAB_LISTENER).single().definingClass)
+
+        // The app's search inside an album: one coroutine with a branch for albums and one for
+        // playlists, and both take the tracks and the query from the extension.
+        val search = classes.filter { it.type != FCENSOR_TAB }.flatMap { it.methods }
+            .single { method -> calls(method).any { it.isCall(FCENSOR_TAB, TAB_FOUND) } }
+        assertEquals("invokeSuspend", search.name)
+        assertEquals(
+            listOf(TAB_FOUND, TAB_QUERY, TAB_FOUND, TAB_QUERY),
+            calls(search).filter { it.definingClass == FCENSOR_TAB }.map { it.name },
+            "The album search is not hooked in both branches",
+        )
     }
 
     private fun verifyHaptics(dexFiles: List<DexFile>) {
