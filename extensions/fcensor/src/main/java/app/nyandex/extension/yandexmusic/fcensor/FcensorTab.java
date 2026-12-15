@@ -21,6 +21,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -34,6 +37,8 @@ public final class FcensorTab {
     private static final String TITLE = "nyandex_fcensor_tab";
     private static final String ICON = "nyandex_fcensor_24";
     private static final long DOUBLE_TAP_MS = 700;
+    /** The longest wait for all details on the first tap. After it the album opens with a part. */
+    private static final long FIRST_LOAD_MS = 8000;
 
     private static final AtomicBoolean LOADING = new AtomicBoolean();
     private static long openedAt;
@@ -106,19 +111,23 @@ public final class FcensorTab {
         // The cache file is read off the main thread too.
         new Thread(() -> {
             try {
-                boolean ready = FcensorCatalog.ready();
-                if (ready) {
+                if (FcensorCatalog.complete()) {
+                    // New and old details are loaded behind the open album, for the next time.
+                    show(context);
+                    FcensorCatalog.fill(true);
+                    return;
+                }
+                toast(context, "Загружаю список…");
+                Future<Boolean> fill = FcensorCatalog.fill(true);
+                try {
+                    fill.get(FIRST_LOAD_MS, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    if (!FcensorCatalog.ready()) fill.get();
+                }
+                if (FcensorCatalog.ready()) {
                     show(context);
                 } else {
-                    toast(context, "Загружаю список…");
-                }
-                boolean loaded = FcensorCatalog.load();
-                if (!ready) {
-                    if (loaded) {
-                        show(context);
-                    } else {
-                        toast(context, "Не удалось загрузить список, проверьте интернет");
-                    }
+                    toast(context, "Не удалось загрузить список, проверьте интернет");
                 }
             } catch (Throwable t) {
                 Log.w(Fcensor.TAG, "Cannot open the track list", t);
