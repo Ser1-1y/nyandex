@@ -1,3 +1,9 @@
+## [1.17.0](https://github.com/Ser1-1y/nyandex/compare/v1.16.1...v1.17.0) (2026-12-20)
+
+### ✨ New Features
+
+* search in Nyandex settings ([f2e8729](https://github.com/Ser1-1y/nyandex/commit/f2e87296607817f431cca46d46d40ea6ec1b013a))
+
 ## [1.17.0-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.16.1...v1.17.0-dev.1) (2026-12-20)
 
 ### ✨ New Features
