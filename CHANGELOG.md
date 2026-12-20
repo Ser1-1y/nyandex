@@ -1,3 +1,9 @@
+## [1.16.1-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.16.0...v1.16.1-dev.1) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* Discord status patch selected by default ([56173d1](https://github.com/Ser1-1y/nyandex/commit/56173d1730378dc8455708cda4b51d3cd78a2218))
+
 ## [1.16.0](https://github.com/Ser1-1y/nyandex/compare/v1.15.0...v1.16.0) (2026-12-20)
 
 ### ✨ New Features
