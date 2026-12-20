@@ -1,3 +1,15 @@
+## [1.16.0-dev.2](https://github.com/Ser1-1y/nyandex/compare/v1.16.0-dev.1...v1.16.0-dev.2) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* shorter description of the Discord status patch ([e7991e7](https://github.com/Ser1-1y/nyandex/commit/e7991e7f90423cb20458e0f62393337233fccf21))
+
+## [1.16.0-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.15.0...v1.16.0-dev.1) (2026-12-20)
+
+### ✨ New Features
+
+* Discord status with the playing track ([7e04d2b](https://github.com/Ser1-1y/nyandex/commit/7e04d2b1b4f4b6c3b3523d2a60aee2956d1b8a4f))
+
 ## [1.15.0](https://github.com/Ser1-1y/nyandex/compare/v1.14.0...v1.15.0) (2026-12-15)
 
 ### ✨ New Features

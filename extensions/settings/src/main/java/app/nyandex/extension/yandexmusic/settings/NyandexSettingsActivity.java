@@ -154,6 +154,10 @@ public class NyandexSettingsActivity extends Activity {
             addFcensorSection();
             anySection = true;
         }
+        if (NyandexSettings.discordAvailable()) {
+            addDiscordSection();
+            anySection = true;
+        }
         if (!anySection) {
             addSectionHeader(NyandexSettings.text("Nothing to set up", "Настраивать нечего"));
             addParagraph(NyandexSettings.text(
@@ -406,6 +410,60 @@ public class NyandexSettingsActivity extends Activity {
                 NyandexSettings.preference(NyandexSettings.FCENSOR_BADGE_KEY, true),
                 checked -> NyandexSettings.setPreference(NyandexSettings.FCENSOR_BADGE_KEY, checked));
         setRowEnabled(badgeRow[0], NyandexSettings.preference(NyandexSettings.FCENSOR_ENABLED_KEY, true));
+    }
+
+    private void addDiscordSection() {
+        addSectionHeader("Discord");
+        addParagraph(NyandexSettings.text(
+                "Shows the track that is playing in your Discord status.",
+                "Показывает трек, который сейчас играет, в вашем статусе Discord."));
+        final TextView status = addParagraph("");
+        final TextView[] button = new TextView[1];
+        final View[] switchRow = new View[1];
+        final Runnable refresh = () -> {
+            boolean loggedIn = NyandexSettings.discordFlag("isLoggedIn");
+            boolean app = NyandexSettings.discordFlag("isDiscordAppAvailable");
+            Object name = NyandexSettings.callDiscord("username", new Class<?>[0]);
+            if (loggedIn) {
+                status.setText(name == null
+                        ? NyandexSettings.text("Logged in to Discord.", "Вход в Discord выполнен.")
+                        : NyandexSettings.text("Logged in to Discord as ", "Вход в Discord выполнен: ") + name);
+            } else if (app) {
+                status.setText(NyandexSettings.text(
+                        "Through the Discord app on this phone, no login needed.",
+                        "Через приложение Discord на этом телефоне, вход не нужен."));
+            } else if (NyandexSettings.discordFlag("loginExpired")) {
+                status.setText(NyandexSettings.text("Discord ended the login. Log in again.",
+                        "Discord завершил вход. Войдите снова."));
+            } else {
+                status.setText(NyandexSettings.text("Not logged in to Discord.", "Вход в Discord не выполнен."));
+            }
+            button[0].setText(loggedIn
+                    ? NyandexSettings.text("Log out of Discord", "Выйти из Discord")
+                    : NyandexSettings.text("Log in to Discord", "Войти в Discord"));
+            setRowEnabled(switchRow[0], loggedIn || app);
+        };
+        button[0] = addPillButton("", view -> {
+            if (NyandexSettings.discordFlag("isLoggedIn")) {
+                NyandexSettings.callDiscord("logout", new Class<?>[0]);
+                refresh.run();
+            } else {
+                NyandexSettings.callDiscord("login", new Class<?>[]{android.app.Activity.class, Runnable.class},
+                        this, refresh);
+            }
+        });
+        switchRow[0] = addSwitchRow(
+                NyandexSettings.text("Show the track in Discord", "Показывать трек в Discord"),
+                NyandexSettings.text("Show the playing track in your status",
+                        "Отображать играющий трек в вашем статусе"),
+                NyandexSettings.discordFlag("isEnabled"),
+                checked -> NyandexSettings.callDiscord("setEnabled", new Class<?>[]{boolean.class}, checked));
+        addParagraph(NyandexSettings.text(
+                "Login uses Discord's official authorization. The app gets access only to your status "
+                        + "and your account's name.",
+                "Вход через официальную авторизацию Discord. Приложению доступны только статус и имя "
+                        + "аккаунта."));
+        refresh.run();
     }
 
     private void addBottomTabsSection() {
