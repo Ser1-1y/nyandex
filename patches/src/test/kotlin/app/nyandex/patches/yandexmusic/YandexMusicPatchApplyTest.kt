@@ -460,6 +460,10 @@ class YandexMusicPatchApplyTest {
         val classes = dexFiles.flatMap { it.classes }
         val settings = classes.single { it.type == NYANDEX_SETTINGS }
         assertTrue(classes.any { it.type == SETTINGS_ACTIVITY_TYPE }, "Settings activity class was not merged")
+        assertTrue(
+            classes.any { it.type == "Lapp/nyandex/extension/yandexmusic/settings/SettingsSearch;" },
+            "The settings search class was not merged",
+        )
 
         // hideBottomBarTabsPatch turns the tab section on.
         val available = settings.methods.single { it.name == "bottomTabsAvailable" }
