@@ -40,9 +40,7 @@ internal val MEDIA_SESSION_CALLS = mapOf(
 
 val discordRpcPatch = patch(
     name = "Статус в Discord",
-    description = "Показывает в статусе Discord, что сейчас играет (Discord Rich Presence): через приложение " +
-        "Discord на телефоне или через официальную авторизацию Discord. Выключено, пока не включите в " +
-        "«Настройках Nyandex».",
+    description = "Показывает играющий трек в вашем статусе Discord. Включается в «Настройках Nyandex».",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
