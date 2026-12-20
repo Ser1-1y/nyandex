@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-20T18:21:15",
-  "description": "## [1.16.0-dev.2](https://github.com/Ser1-1y/nyandex/compare/v1.16.0-dev.1...v1.16.0-dev.2) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* shorter description of the Discord status patch ([e7991e7](https://github.com/Ser1-1y/nyandex/commit/e7991e7f90423cb20458e0f62393337233fccf21))",
-  "download_url": "https://github.com/Ser1-1y/nyandex/releases/download/v1.16.0-dev.2/patches-1.16.0-dev.2.mpp",
+  "created_at": "2026-12-20T18:25:33",
+  "description": "## [1.16.0](https://github.com/Ser1-1y/nyandex/compare/v1.15.0...v1.16.0) (2026-12-20)\n\n### ✨ New Features\n\n* Discord status with the playing track ([7e04d2b](https://github.com/Ser1-1y/nyandex/commit/7e04d2b1b4f4b6c3b3523d2a60aee2956d1b8a4f))\n\n### 🐛 Bug Fixes\n\n* shorter description of the Discord status patch ([e7991e7](https://github.com/Ser1-1y/nyandex/commit/e7991e7f90423cb20458e0f62393337233fccf21))",
+  "download_url": "https://github.com/Ser1-1y/nyandex/releases/download/v1.16.0/patches-1.16.0.mpp",
   "signature_download_url": "",
-  "version": "1.16.0-dev.2",
+  "version": "1.16.0",
   "public_key": "bHYC5dGZH1n9TJJeU6+FO3/E31TKayvIUQxiOBis3TM="
 }
