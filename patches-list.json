@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.16.0-dev.1",
+  "version": "1.16.0-dev.2",
   "patches": [
     {
       "name": "F_ckCensor",
@@ -1285,7 +1285,7 @@
     },
     {
       "name": "Статус в Discord",
-      "description": "Показывает в статусе Discord, что сейчас играет (Discord Rich Presence): через приложение Discord на телефоне или через официальную авторизацию Discord. Выключено, пока не включите в «Настройках Nyandex».",
+      "description": "Показывает играющий трек в вашем статусе Discord. Включается в «Настройках Nyandex».",
       "default": false,
       "category": "Главные",
       "compatiblePackages": [
