@@ -18,6 +18,7 @@ Yandex Music:
 - Material You theme
 - Hideable bottom bar tabs
 - Haptic feedback
+- Discord RPC
 - An in-app settings page
 - Telemetry removal
 
@@ -72,16 +73,6 @@ Only those versions are tested on.
 - **Hide promo** blocks, Plus offers and banners (Settings -> Nyandex settings).
 - **Haptic feedback** adds a short vibration to taps on buttons and tabs, long presses and
   pull-to-refresh. You can configure what triggers the vibrations in Nyandex settings.
-- **Discord status** (off by default) shows the playing track as "Listening to Яндекс Музыка" in your
-  Discord status. Turn it on under Settings -> Nyandex settings -> Discord. If the official Discord app is
-  installed on the phone, the status goes through it and no login is needed. Otherwise log in in the same
-  section: Discord's own authorization page asks you to allow Nyandex's Discord application to show your
-  status (OAuth2 with PKCE; the scopes `openid sdk.social_layer_presence`). No password or account token
-  reaches the app. The access and refresh tokens are stored only on the device, encrypted with an Android
-  Keystore key, and sent only to Discord. The app connects to Discord only while music plays and disconnects
-  3 minutes after it stops. "Log out" revokes the authorization; you can also remove it in Discord under
-  Settings -> Authorized Apps. The login and the Discord app connection are adapted from
-  [Morphe](https://github.com/MorpheApp/morphe-patches) (GPL-3.0) and modified for Nyandex; see NOTICE.
 
 ### Yandex Keyboard
 
