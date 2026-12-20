@@ -53,12 +53,12 @@ Nyandex не связан ни с Яндексом, ни с Morphe.
 ## Патчи
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.15.0](https://github.com/Ser1-1y/nyandex/releases/tag/v1.15.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;Патчей: **32** · Приложений: **2**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Подробнее](PATCHES.md)
+> **[v1.16.0-dev.1](https://github.com/Ser1-1y/nyandex/releases/tag/v1.16.0-dev.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;Патчей: **33** · Приложений: **2**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Подробнее](PATCHES.md)
 
 | # | Приложение | Патчи | Версия | Пакет |
 |---|---|---|---|---|
 | 1 | [**Yandex Keyboard**](PATCHES.md#yandex-keyboard-ruyandexandroidkeyboard) | 15 | `132.6`, `132.9` | [`ru.yandex.androidkeyboard`](https://play.google.com/store/apps/details?id=ru.yandex.androidkeyboard) |
-| 2 | [**Yandex Music**](PATCHES.md#yandex-music-ruyandexmusic) | 17 | `2026.11.1 #171gpr`, `2026.11.2 #172.1gpr`, `2026.12.1 #176gpr` | [`ru.yandex.music`](https://play.google.com/store/apps/details?id=ru.yandex.music) |
+| 2 | [**Yandex Music**](PATCHES.md#yandex-music-ruyandexmusic) | 18 | `2026.11.1 #171gpr`, `2026.11.2 #172.1gpr`, `2026.12.1 #176gpr` | [`ru.yandex.music`](https://play.google.com/store/apps/details?id=ru.yandex.music) |
 <!-- PATCHES_END -->
 
 ## Примечания
