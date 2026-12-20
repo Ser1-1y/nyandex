@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-20T18:34:16",
-  "description": "## [1.16.1-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.16.0...v1.16.1-dev.1) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* Discord status patch selected by default ([56173d1](https://github.com/Ser1-1y/nyandex/commit/56173d1730378dc8455708cda4b51d3cd78a2218))",
-  "download_url": "https://github.com/Ser1-1y/nyandex/releases/download/v1.16.1-dev.1/patches-1.16.1-dev.1.mpp",
+  "created_at": "2026-12-20T19:43:45",
+  "description": "## [1.16.1](https://github.com/Ser1-1y/nyandex/compare/v1.16.0...v1.16.1) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* Discord status patch selected by default ([56173d1](https://github.com/Ser1-1y/nyandex/commit/56173d1730378dc8455708cda4b51d3cd78a2218))",
+  "download_url": "https://github.com/Ser1-1y/nyandex/releases/download/v1.16.1/patches-1.16.1.mpp",
   "signature_download_url": "",
-  "version": "1.16.1-dev.1",
+  "version": "1.16.1",
   "public_key": "bHYC5dGZH1n9TJJeU6+FO3/E31TKayvIUQxiOBis3TM="
 }
