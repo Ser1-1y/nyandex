@@ -1,3 +1,9 @@
+## [1.17.1-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.17.0...v1.17.1-dev.1) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* warn that the Plus unlock can get the account flagged ([fdb5bba](https://github.com/Ser1-1y/nyandex/commit/fdb5bba383866416f257182af6a3146c18d41aac))
+
 ## [1.17.0](https://github.com/Ser1-1y/nyandex/compare/v1.16.1...v1.17.0) (2026-12-20)
 
 ### ✨ New Features
