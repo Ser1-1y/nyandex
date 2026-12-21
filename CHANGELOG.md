@@ -1,3 +1,14 @@
+## [1.18.0-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.17.1...v1.18.0-dev.1) (2026-12-21)
+
+### ✨ New Features
+
+* cover glow in the player ([a4c6b07](https://github.com/Ser1-1y/nyandex/commit/a4c6b071cfe9ef40f75ef019a8c02d2ab50d9705))
+* Пульсация под бит, the cover pulses to the beat ([84c5262](https://github.com/Ser1-1y/nyandex/commit/84c5262ab4ae7590fac8be71ccf29039625f2f92))
+
+### 🐛 Bug Fixes
+
+* show the cover glow in the expanded player ([12971ef](https://github.com/Ser1-1y/nyandex/commit/12971ef04cad19c022e9bb85530b42352e63af78))
+
 ## [1.17.1](https://github.com/Ser1-1y/nyandex/compare/v1.17.0...v1.17.1) (2026-12-21)
 
 ### 🐛 Bug Fixes

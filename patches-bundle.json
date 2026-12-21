@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-21T17:17:06",
-  "description": "## [1.17.1](https://github.com/Ser1-1y/nyandex/compare/v1.17.0...v1.17.1) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* warn that the Plus unlock can get the account flagged ([fdb5bba](https://github.com/Ser1-1y/nyandex/commit/fdb5bba383866416f257182af6a3146c18d41aac))",
-  "download_url": "https://github.com/Ser1-1y/nyandex/releases/download/v1.17.1/patches-1.17.1.mpp",
+  "created_at": "2026-12-21T17:23:27",
+  "description": "## [1.18.0-dev.1](https://github.com/Ser1-1y/nyandex/compare/v1.17.1...v1.18.0-dev.1) (2026-12-21)\n\n### ✨ New Features\n\n* cover glow in the player ([a4c6b07](https://github.com/Ser1-1y/nyandex/commit/a4c6b071cfe9ef40f75ef019a8c02d2ab50d9705))\n* Пульсация под бит, the cover pulses to the beat ([84c5262](https://github.com/Ser1-1y/nyandex/commit/84c5262ab4ae7590fac8be71ccf29039625f2f92))\n\n### 🐛 Bug Fixes\n\n* show the cover glow in the expanded player ([12971ef](https://github.com/Ser1-1y/nyandex/commit/12971ef04cad19c022e9bb85530b42352e63af78))",
+  "download_url": "https://github.com/Ser1-1y/nyandex/releases/download/v1.18.0-dev.1/patches-1.18.0-dev.1.mpp",
   "signature_download_url": "",
-  "version": "1.17.1",
+  "version": "1.18.0-dev.1",
   "public_key": "bHYC5dGZH1n9TJJeU6+FO3/E31TKayvIUQxiOBis3TM="
 }
