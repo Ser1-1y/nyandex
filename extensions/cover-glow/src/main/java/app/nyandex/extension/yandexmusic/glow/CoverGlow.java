@@ -9,7 +9,6 @@ package app.nyandex.extension.yandexmusic.glow;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.media.AudioFormat;
 import android.media.AudioTimestamp;
 import android.media.AudioTrack;
@@ -28,7 +27,7 @@ import java.nio.ByteBuffer;
  * {@link #write}: that is the sound exactly as the sound card gets it, and the same
  * {@code AudioTrack} tells which frame is being heard, so the picture is in time with the sound.
  * The cover carousel of the player goes through {@link #bind}, which gives Compose the factory
- * of the {@link GlowView} drawn behind the cover.
+ * of the {@link GlowView} drawn behind the cover, and {@link #span}, the height of that view.
  *
  * <p>Nothing here may break playback or the player screen, so every hook catches its own errors.
  */
@@ -47,6 +46,8 @@ public final class CoverGlow {
     private static final long SECOND_NANOS = 1_000_000_000L;
     /** Another AudioTrack takes over only when the current one was silent this long. */
     private static final long TRACK_IDLE_NANOS = 300_000_000L;
+    /** The glow view's height in covers: 2 x (cover + rings + carousel padding). */
+    static final float SPAN = 4.4f;
 
     private static final GlowEnvelope ENVELOPE = new GlowEnvelope();
     private static final AudioTimestamp STAMP = new AudioTimestamp();
@@ -67,9 +68,9 @@ public final class CoverGlow {
     private static volatile boolean factoryFailed;
     private static volatile Object unit;
     private static volatile WeakReference<GlowView> shown = new WeakReference<>(null);
-    /** The colour of the current cover (ARGB, 0 when the app gave none) and the carousel's side padding in dp. */
+    /** The colour of the current cover (ARGB, 0 when the app gave none) and the side of the cover in dp. */
     private static volatile int coverColor;
-    private static volatile float coverPadding;
+    private static volatile float coverSide;
 
     // The playback clock; UI thread only.
     private static AudioTrack clockTrack;
@@ -148,17 +149,17 @@ public final class CoverGlow {
     /**
      * Called when the player composes its cover carousel.
      *
-     * @param color   the app's colour of the current cover as a Compose {@code Color} value, 0 if none
-     * @param padding the side padding of the carousel in dp; the cover is as wide as what is left
+     * @param color the app's colour of the current cover, an {@code Integer} ARGB or RGB; null if none
+     * @param side  the side of the square cover in dp; the carousel is as high as the cover
      * @return a {@code kotlin.jvm.functions.Function1} for Compose's {@code AndroidView}, both its
      * view factory and its update block; null if it cannot be made, and then no view is added
      */
-    public static Object bind(long color, float padding) {
+    public static Object bind(Object color, float side) {
         try {
-            int argb = argb(color);
-            boolean changed = argb != coverColor || padding != coverPadding;
+            int argb = color instanceof Integer ? opaque((Integer) color) : 0;
+            boolean changed = argb != coverColor || side != coverSide;
             coverColor = argb;
-            coverPadding = padding;
+            coverSide = side;
             GlowView view = shown.get();
             if (changed && view != null) view.coverChanged();
         } catch (Throwable throwable) {
@@ -167,19 +168,25 @@ public final class CoverGlow {
         return factory();
     }
 
-    /** The ARGB of a Compose colour value: sRGB colours keep it in the upper half. */
-    static int argb(long color) {
-        if ((color & 0x3FL) != 0) return 0;
-        int argb = (int) (color >>> 32);
-        return Color.alpha(argb) == 0 ? 0 : argb | 0xFF000000;
+    /** The cover colour without transparency; 0 stays "no colour". The app may give it without alpha. */
+    static int opaque(int color) {
+        return color == 0 ? 0 : color | 0xFF000000;
+    }
+
+    /**
+     * The height of the glow view in dp for a cover of this side. The view is centred on the top of
+     * the cover and reaches past its bottom by the room the rings need and the carousel's top padding.
+     */
+    public static float span(float side) {
+        return side * SPAN;
     }
 
     static int coverColor() {
         return coverColor;
     }
 
-    static float coverPadding() {
-        return coverPadding;
+    static float coverSide() {
+        return coverSide;
     }
 
     /**

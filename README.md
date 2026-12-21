@@ -19,6 +19,7 @@ Yandex Music:
 - Hideable bottom bar tabs
 - Haptic feedback
 - Discord RPC
+- A cover glow that pulses to the music
 - An in-app settings page
 - Telemetry removal
 

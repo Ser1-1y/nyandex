@@ -657,12 +657,17 @@ class YandexMusicPatchApplyTest {
         }
         val wrapperCalls = calls(wrapper)
         assertEquals(
-            listOf("bind"),
+            listOf("bind", "span"),
             wrapperCalls.filter { it.definingClass == GLOW_HOOK }.map { it.name },
-            "The glow view is not bound",
+            "The glow view is not bound or has no height",
         )
-        val androidView = wrapperCalls.single { it.definingClass != GLOW_HOOK && it.definingClass != carouselClass.type }
-        assertEquals(6, androidView.parameterTypes.size, "Unexpected AndroidView call: $androidView")
+        // AndroidView(factory, Modifier.height(0.dp).then(modifier), update): the only call with six arguments.
+        val androidView = wrapperCalls.single { it.parameterTypes.size == 6 && it.definingClass != carouselClass.type }
+        val modifier = carousel.parameterTypes[carousel.parameterTypes.size - 3].toString()
+        assertTrue(
+            wrapperCalls.any { it.definingClass == modifier && it.parameterTypes.map(CharSequence::toString) == listOf(modifier) },
+            "The glow view does not get the carousel's modifier",
+        )
         assertTrue(
             wrapperCalls.indexOf(androidView) < wrapperCalls.indexOfFirst { it.isCall(carouselClass.type, carousel.name) },
             "The glow view must come before the carousel",

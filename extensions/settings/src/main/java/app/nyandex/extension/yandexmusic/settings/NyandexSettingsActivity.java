@@ -425,8 +425,8 @@ public class NyandexSettingsActivity extends Activity {
         View row = addSwitchRow(
                 NyandexSettings.text("Cover glow", "Свечение обложки"),
                 animations
-                        ? NyandexSettings.text("A glow around the cover in the player pulses to the beat",
-                                "Свечение вокруг обложки в плеере пульсирует в такт музыке")
+                        ? NyandexSettings.text("Waves of light spread from the cover in the player to the beat",
+                                "От обложки в плеере в такт музыке расходятся волны света")
                         : NyandexSettings.text("Does not work while animations are turned off in the system settings",
                                 "Не работает, пока в настройках системы отключены анимации"),
                 NyandexSettings.preference(NyandexSettings.COVER_GLOW_KEY, true),
