@@ -176,7 +176,7 @@ public final class NyandexSettings {
         }
     }
 
-    /** Whether the «Свечение обложки» patch is applied (its extension class is in the app). */
+    /** Whether the «Пульсация под бит» patch is applied (its extension class is in the app). */
     static boolean glowAvailable() {
         return classPresent(GLOW_CLASS);
     }

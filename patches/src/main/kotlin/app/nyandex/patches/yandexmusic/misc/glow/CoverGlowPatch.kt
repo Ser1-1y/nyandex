@@ -70,9 +70,8 @@ private const val FUNCTION1 = "Lkotlin/jvm/functions/Function1;"
 private const val WRITE_PARAMETERS = "$AUDIO_TRACK${BYTE_BUFFER}II"
 
 val coverGlowPatch = patch(
-    name = "Свечение обложки",
-    description = "В полноэкранном плеере от обложки в такт музыке расходятся волны света. " +
-        "Выключается в «Настройках Nyandex».",
+    name = "Пульсация под бит",
+    description = "Обложка пульсирует под такт трека. Выключается в «Настройках Nyandex».",
 ) {
     compatibleWith(COMPATIBILITY_YANDEX_MUSIC)
     category("Кастомизация")
